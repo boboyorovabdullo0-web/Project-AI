@@ -12,7 +12,7 @@ import ThemeLangToggle from './ThemeLangToggle';
 const Applications = () => {
   const navigate = useNavigate();
   const { jobId } = useParams<{ jobId: string }>();
-  const { user, token, logout } = useApp();
+  const { t, user, logout, fetchApplicationsByJob, updateApplicationStatus } = useApp();
   const [isProfileMenuOpen, setIsProfileMenuOpen] = useState(false);
   
   const [applications, setApplications] = useState<any[]>([]);
@@ -30,25 +30,13 @@ const Applications = () => {
   ];
 
   useEffect(() => {
-    const fetchApplications = async () => {
+    const fetchApps = async () => {
       try {
-        const targetJobId = jobId || '1'; 
-        const response = await fetch(`${API_URL}/api/JobApplication/by-job/${targetJobId}`, {
-          headers: {
-            'Authorization': `Bearer ${token}`,
-            'accept': 'application/json'
-          }
-        });
+        const targetJobId = parseInt(jobId || '1'); 
+        const data = await fetchApplicationsByJob(targetJobId);
         
-        if (response.ok) {
-          const result = await response.json();
-          // If the API returns empty list or data, we map it. For the demo to match Figma exactly, 
-          // we use the mock data if API data is empty or missing expected fields.
-          if (result.data && result.data.length > 0) {
-              setApplications(result.data);
-          } else {
-              setApplications(mockCandidates);
-          }
+        if (data && data.length > 0) {
+          setApplications(data);
         } else {
           setApplications(mockCandidates);
         }
@@ -60,8 +48,8 @@ const Applications = () => {
       }
     };
 
-    fetchApplications();
-  }, [jobId, token]);
+    fetchApps();
+  }, [jobId, fetchApplicationsByJob]);
 
   const getStatusStyle = (status: string) => {
     switch(status.toUpperCase()) {
@@ -75,69 +63,7 @@ const Applications = () => {
   };
 
   return (
-    <div className="min-h-screen bg-[#f8fafc] dark:bg-[#0f172a] font-sans text-slate-900 dark:text-slate-100 transition-colors duration-300">
-      {/* Top Navbar */}
-      <header className="h-20 bg-white dark:bg-[#1e293b] border-b border-slate-200 dark:border-white/10 flex items-center justify-between px-6 lg:px-10 sticky top-0 z-50 shadow-sm">
-        <div className="flex items-center gap-10">
-          <h1 
-            onClick={() => navigate('/')} 
-            className="text-xl font-black text-[#0057b7] dark:text-blue-400 tracking-tight cursor-pointer uppercase"
-          >
-            AII JOB
-          </h1>
-          
-          <nav className="hidden lg:flex items-center gap-8">
-            <button onClick={() => navigate('/jobs')} className="text-sm font-bold text-slate-600 dark:text-slate-300 hover:text-[#0057b7] dark:hover:text-blue-400 transition-colors">Jobs</button>
-            <button onClick={() => navigate('/messages')} className="text-sm font-bold text-slate-600 dark:text-slate-300 hover:text-[#0057b7] dark:hover:text-blue-400 transition-colors">Messaging</button>
-            <button onClick={() => navigate('/connections')} className="text-sm font-bold text-slate-600 dark:text-slate-300 hover:text-[#0057b7] dark:hover:text-blue-400 transition-colors">Connections</button>
-            <button onClick={() => navigate('/notifications')} className="text-sm font-bold text-slate-600 dark:text-slate-300 hover:text-[#0057b7] dark:hover:text-blue-400 transition-colors">Notifications</button>
-          </nav>
-        </div>
-
-        <div className="flex items-center gap-6">
-          <div className="relative hidden md:flex items-center gap-4">
-            <div className="relative">
-               <Search className="w-4 h-4 absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" />
-               <input 
-                 type="text" 
-                 placeholder="Search candidates..." 
-                 className="pl-12 pr-4 py-2.5 bg-slate-100 dark:bg-white/5 border-none rounded-full text-sm w-[250px] focus:ring-2 focus:ring-[#0057b7]/20 dark:text-white outline-none transition-all placeholder:text-slate-400"
-               />
-            </div>
-            <button className="w-10 h-10 flex items-center justify-center rounded-full hover:bg-slate-100 dark:hover:bg-white/5 text-slate-400 transition-colors">
-               <HelpCircle className="w-5 h-5" />
-            </button>
-          </div>
-          
-          <ThemeLangToggle />
-          <div className="relative">
-            <button 
-              onClick={() => setIsProfileMenuOpen(!isProfileMenuOpen)}
-              className="w-10 h-10 rounded-full border-2 border-slate-200 dark:border-white/10 flex items-center justify-center text-[#0057b7] dark:text-blue-400 bg-blue-50 dark:bg-blue-900/20 hover:border-[#0057b7] transition-all overflow-hidden"
-            >
-              {user?.avatar ? (
-                 <img src={user.avatar} alt="Profile" className="w-full h-full object-cover" />
-              ) : (
-                 <img src={`https://ui-avatars.com/api/?name=${encodeURIComponent(user?.fullName || 'User')}&background=random`} alt="Profile" className="w-full h-full object-cover" />
-              )}
-            </button>
-            <AnimatePresence>
-              {isProfileMenuOpen && (
-                <motion.div 
-                  initial={{ opacity: 0, y: 10 }} 
-                  animate={{ opacity: 1, y: 0 }} 
-                  exit={{ opacity: 0, y: 10 }} 
-                  className="absolute top-full right-0 mt-2 w-48 bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-white/10 rounded-2xl shadow-xl overflow-hidden z-50"
-                >
-                   <button onClick={() => { setIsProfileMenuOpen(false); navigate('/profile'); }} className="w-full px-5 py-3 text-sm font-bold text-left hover:bg-slate-50 dark:hover:bg-white/5 text-slate-700 dark:text-slate-300 transition-colors flex items-center gap-3"><User className="w-4 h-4" /> Profile</button>
-                   <button onClick={() => { setIsProfileMenuOpen(false); logout(); navigate('/login'); }} className="w-full px-5 py-3 text-sm font-bold text-left hover:bg-red-50 dark:hover:bg-red-900/10 text-red-600 dark:text-red-400 transition-colors flex items-center gap-3"><LogOut className="w-4 h-4" /> Logout</button>
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </div>
-        </div>
-      </header>
-
+    <>
       {/* Main Layout Grid */}
       <div className="mx-auto flex flex-col lg:flex-row min-h-[calc(100vh-80px)] max-w-[1500px]">
         
@@ -157,24 +83,24 @@ const Applications = () => {
 
           <nav className="flex-1 space-y-1">
             <button onClick={() => navigate('/dashboard')} className="w-full flex items-center gap-4 px-4 py-3.5 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-white/5 rounded-xl font-bold text-sm transition-all">
-              <LayoutDashboard className="w-5 h-5" /> Dashboard
+              <LayoutDashboard className="w-5 h-5" /> {t.dashboard.nav.dashboard}
             </button>
             <button onClick={() => navigate('/home')} className="w-full flex items-center gap-4 px-4 py-3.5 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-white/5 rounded-xl font-bold text-sm transition-all">
-              <HomeIcon className="w-5 h-5" /> Home
+              <HomeIcon className="w-5 h-5" /> {t.dashboard.nav.home}
             </button>
             <button onClick={() => navigate('/applications')} className="w-full flex items-center gap-4 px-4 py-3.5 bg-blue-50 dark:bg-blue-900/20 text-[#0057b7] dark:text-blue-400 rounded-xl font-bold text-sm transition-all">
-              <FileText className="w-5 h-5" /> Applications
+              <FileText className="w-5 h-5" /> {t.dashboard.nav.apps}
             </button>
             <button onClick={() => navigate('/messages')} className="w-full flex items-center gap-4 px-4 py-3.5 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-white/5 rounded-xl font-bold text-sm transition-all">
-              <MessageSquare className="w-5 h-5" /> Messages
+              <MessageSquare className="w-5 h-5" /> {t.dashboard.nav.messages}
             </button>
             <button onClick={() => navigate('/jobs')} className="w-full flex items-center gap-4 px-4 py-3.5 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-white/5 rounded-xl font-bold text-sm transition-all">
-              <Brain className="w-5 h-5" /> Jobs
+              <Brain className="w-5 h-5" /> {t.dashboard.nav.jobs}
             </button>
           </nav>
 
-          <button onClick={() => navigate('/organization')} className="w-full bg-[#0057b7] hover:bg-blue-700 text-white font-bold text-sm rounded-xl py-4 mt-10 transition-colors shadow-sm flex items-center justify-center gap-2">
-            Post a Job
+            <button onClick={() => navigate('/organization')} className="w-full bg-[#0057b7] hover:bg-blue-700 text-white font-bold text-sm rounded-xl py-4 mt-10 transition-colors shadow-sm flex items-center justify-center gap-2">
+            {t.jobs.postJob}
           </button>
         </aside>
 
@@ -190,15 +116,15 @@ const Applications = () => {
                       <ChevronRight className="w-3 h-3" />
                       <span className="text-[#0057b7]">Senior Product Designer</span>
                    </div>
-                   <h1 className="text-3xl font-black text-slate-900 dark:text-white mb-2">Job Applications</h1>
-                   <p className="text-sm font-medium text-slate-500 dark:text-slate-400">Manage and review candidates for the Senior Product Designer<br/>role. You have 24 new applications today.</p>
+                   <h1 className="text-3xl font-black text-slate-900 dark:text-white mb-2">{t.apps.title}</h1>
+                   <p className="text-sm font-medium text-slate-500 dark:text-slate-400">{t.apps.subtitle}</p>
                 </div>
                 <div className="flex items-center gap-3">
                    <button className="flex items-center gap-2 bg-slate-100 dark:bg-white/5 hover:bg-slate-200 dark:hover:bg-white/10 text-slate-700 dark:text-slate-300 px-5 py-2.5 rounded-xl font-bold text-sm transition-colors">
-                      Download Report
+                      {t.apps.downloadReport}
                    </button>
                    <button className="flex items-center gap-2 bg-[#0057b7] hover:bg-blue-700 text-white px-5 py-2.5 rounded-xl font-bold text-sm transition-colors shadow-sm">
-                      Invite Candidate
+                      {t.apps.inviteCandidate}
                    </button>
                 </div>
              </div>
@@ -206,19 +132,19 @@ const Applications = () => {
              {/* Stats Cards */}
              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
                 <div className="bg-white dark:bg-[#1e293b] rounded-[20px] p-6 border border-slate-200 dark:border-white/10 shadow-sm">
-                   <h4 className="text-[10px] font-bold text-slate-500 uppercase tracking-widest mb-2">TOTAL APPLICANTS</h4>
+                   <h4 className="text-[10px] font-bold text-slate-500 uppercase tracking-widest mb-2">{t.apps.totalApplicants}</h4>
                    <p className="text-3xl font-black text-slate-900 dark:text-white mb-2">142</p>
                    <p className="text-xs font-bold text-[#0057b7] flex items-center gap-1">↗ +12% from last week</p>
                 </div>
                 
                 <div className="bg-white dark:bg-[#1e293b] rounded-[20px] p-6 border border-slate-200 dark:border-white/10 shadow-sm">
-                   <h4 className="text-[10px] font-bold text-slate-500 uppercase tracking-widest mb-2">INTERVIEWING</h4>
+                   <h4 className="text-[10px] font-bold text-slate-500 uppercase tracking-widest mb-2">{t.apps.interviewing}</h4>
                    <p className="text-3xl font-black text-[#0057b7] mb-2">18</p>
                    <p className="text-xs font-medium text-slate-500">Scheduled this week: 5</p>
                 </div>
 
                 <div className="bg-white dark:bg-[#1e293b] rounded-[20px] p-6 border border-slate-200 dark:border-white/10 shadow-sm">
-                   <h4 className="text-[10px] font-bold text-slate-500 uppercase tracking-widest mb-2">AVG. MATCH SCORE</h4>
+                   <h4 className="text-[10px] font-bold text-slate-500 uppercase tracking-widest mb-2">{t.apps.avgMatchScore}</h4>
                    <p className="text-3xl font-black text-[#0057b7] mb-2">84%</p>
                    <div className="w-full h-1.5 bg-slate-100 dark:bg-white/5 rounded-full overflow-hidden mt-3">
                       <div className="h-full w-[84%] bg-[#0057b7] rounded-full" />
@@ -226,7 +152,7 @@ const Applications = () => {
                 </div>
 
                 <div className="bg-white dark:bg-[#1e293b] rounded-[20px] p-6 border border-slate-200 dark:border-white/10 shadow-sm">
-                   <h4 className="text-[10px] font-bold text-slate-500 uppercase tracking-widest mb-2">TIME TO HIRE</h4>
+                   <h4 className="text-[10px] font-bold text-slate-500 uppercase tracking-widest mb-2">{t.apps.timeToHire}</h4>
                    <p className="text-3xl font-black text-slate-900 dark:text-white mb-2">14d</p>
                    <p className="text-xs font-bold text-red-500 flex items-center gap-1">⚠ Urgent: 3 roles open &gt; 30d</p>
                 </div>
@@ -235,7 +161,7 @@ const Applications = () => {
              {/* Filters Bar */}
              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
                 <div className="flex items-center gap-2 flex-wrap">
-                   <span className="text-xs font-bold text-slate-500 mr-2">Filter by:</span>
+                   <span className="text-xs font-bold text-slate-500 mr-2">{t.apps.filterBy}</span>
                    {['All Status', 'New', 'Screening', 'Offered'].map(filter => (
                       <button 
                         key={filter}
@@ -264,11 +190,11 @@ const Applications = () => {
                    <table className="w-full text-left border-collapse">
                       <thead>
                          <tr className="border-b border-slate-100 dark:border-white/5">
-                            <th className="px-6 py-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest whitespace-nowrap">CANDIDATE</th>
-                            <th className="px-6 py-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest whitespace-nowrap">MATCH SCORE</th>
-                            <th className="px-6 py-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest whitespace-nowrap">STATUS</th>
-                            <th className="px-6 py-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest whitespace-nowrap">APPLIED</th>
-                            <th className="px-6 py-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest whitespace-nowrap text-right">ACTIONS</th>
+                            <th className="px-6 py-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest whitespace-nowrap">{t.apps.candidate}</th>
+                            <th className="px-6 py-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest whitespace-nowrap">{t.apps.matchScore}</th>
+                            <th className="px-6 py-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest whitespace-nowrap">{t.apps.status}</th>
+                            <th className="px-6 py-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest whitespace-nowrap">{t.apps.applied}</th>
+                            <th className="px-6 py-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest whitespace-nowrap text-right">{t.apps.actions}</th>
                          </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100 dark:divide-white/5">
@@ -383,7 +309,7 @@ const Applications = () => {
           </div>
         </main>
       </div>
-    </div>
+    </>
   );
 };
 

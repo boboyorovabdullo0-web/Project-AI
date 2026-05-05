@@ -17,9 +17,11 @@ import Messages from "./companent/Messages";
 import Connections from "./companent/Connections";
 import Notifications from "./companent/Notifications";
 
+import MainLayout from "./companent/MainLayout";
+
 const PrivateRoute = ({ children }: { children: React.ReactNode }) => {
   const { isAuthenticated } = useApp();
-  return isAuthenticated ? <>{children}</> : <Navigate to="/login" replace />;
+  return isAuthenticated ? <MainLayout>{children}</MainLayout> : <Navigate to="/login" replace />;
 };
 
 const App = () => {
@@ -43,6 +45,7 @@ const App = () => {
         <Route path="/organization" element={<PrivateRoute><Organization /></PrivateRoute>} />
         <Route path="/organization/:id" element={<PrivateRoute><Organization /></PrivateRoute>} />
         <Route path="/profile" element={<PrivateRoute><Profile /></PrivateRoute>} />
+        <Route path="/profile/:id" element={<PrivateRoute><Profile /></PrivateRoute>} />
 
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

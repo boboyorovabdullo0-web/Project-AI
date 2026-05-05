@@ -65,7 +65,7 @@ const RegisterWexie = () => {
                <Brain className="text-white w-12 h-12" />
             </div>
             <h2 className="text-4xl font-black text-slate-900 dark:text-white mb-4 tracking-tighter">{l.signupLink}</h2>
-            <p className="text-slate-500 dark:text-slate-400 font-medium text-lg">Join the future of professionals</p>
+            <p className="text-slate-500 dark:text-slate-400 font-medium text-lg">{l.subtitle}</p>
          </div>
 
          <form onSubmit={handleSubmit} className="space-y-8">
@@ -82,7 +82,7 @@ const RegisterWexie = () => {
             )}
 
             <div className="space-y-3">
-               <label className="text-sm font-black text-slate-400 uppercase tracking-widest ml-4">Full Name</label>
+               <label className="text-sm font-black text-slate-400 uppercase tracking-widest ml-4">{t.profile.fullName}</label>
                <input 
                   type="text" 
                   value={formData.fullName}
@@ -106,7 +106,7 @@ const RegisterWexie = () => {
             </div>
 
             <div className="space-y-3">
-               <label className="text-sm font-black text-slate-400 uppercase tracking-widest ml-4">Phone Number</label>
+               <label className="text-sm font-black text-slate-400 uppercase tracking-widest ml-4">{l.phone}</label>
                <input 
                   type="tel" 
                   value={formData.phoneNumber}
@@ -137,9 +137,7 @@ const RegisterWexie = () => {
             </button>
          </form>
 
-         <p className="mt-12 text-center text-lg font-bold text-slate-400">
-            Already have an account? <Link to="/login" className="text-[#0057b7] hover:underline">{l.signin}</Link>
-         </p>
+            {l.signup} <Link to="/login" className="text-[#0057b7] hover:underline">{l.signin}</Link>
       </motion.div>
     </div>
   );

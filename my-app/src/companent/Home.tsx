@@ -11,19 +11,22 @@ import { motion, AnimatePresence } from 'framer-motion';
 
 const Home = () => {
   const navigate = useNavigate();
-  const { user, fetchFeed, createPost, likePost, addComment, fetchMembers, logout } = useApp();
+  const { t, user, fetchFeed, createPost, deletePost, likePost, addComment, deleteComment, fetchMembers, logout, fetchConversations, fetchUserDirectory, uploadPhoto } = useApp();
   
   const [posts, setPosts] = useState<any[]>([]);
   const [isProfileMenuOpen, setIsProfileMenuOpen] = useState(false);
   const [members, setMembers] = useState<any[]>([]);
   const [newPostContent, setNewPostContent] = useState('');
   const [newPostImage, setNewPostImage] = useState<string | null>(null);
+  const [newPostImageFile, setNewPostImageFile] = useState<File | null>(null);
   const fileInputRef = React.useRef<HTMLInputElement>(null);
   const [isPosting, setIsPosting] = useState(false);
+  const [openMenuId, setOpenMenuId] = useState<number | null>(null);
 
   const handleImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
+      setNewPostImageFile(file);
       const reader = new FileReader();
       reader.onloadend = () => {
         setNewPostImage(reader.result as string);
@@ -35,33 +38,73 @@ const Home = () => {
   const [activeCommentPostId, setActiveCommentPostId] = useState<number | null>(null);
   const [commentContent, setCommentContent] = useState('');
   const [isSubmittingComment, setIsSubmittingComment] = useState(false);
+  const [shareToast, setShareToast] = useState<number | null>(null);
+  const [shareModal, setShareModal] = useState<any | null>(null);
+  const [shareSearch, setShareSearch] = useState('');
+  const [shareConvs, setShareConvs] = useState<any[]>([]);
+  const [shareSent, setShareSent] = useState<number | null>(null);
+  const [copyDone, setCopyDone] = useState(false);
+
+  // LocalStorage-backed liked posts — persists across refresh
+  const LIKED_KEY = `aijob_liked_${user?.id || 'anon'}`;
+  const getLikedSet = (): Set<number> => {
+    try { return new Set(JSON.parse(localStorage.getItem(LIKED_KEY) || '[]')); }
+    catch { return new Set(); }
+  };
+  const saveLiked = (ids: Set<number>) => {
+    localStorage.setItem(LIKED_KEY, JSON.stringify([...ids]));
+  };
+
+  // LocalStorage-backed comments — persists across refresh
+  const COMMENTS_KEY = `aijob_comments_${user?.id || 'anon'}`;
+  const getLocalComments = () => {
+    try { return JSON.parse(localStorage.getItem(COMMENTS_KEY) || '{}'); }
+    catch { return {}; }
+  };
+  const saveLocalComments = (commentsMap: any) => {
+    localStorage.setItem(COMMENTS_KEY, JSON.stringify(commentsMap));
+  };
 
   useEffect(() => {
     loadFeed();
     loadMembers();
   }, []);
 
+  const normalizePosts = (data: any[], prevPosts: any[]) => {
+    const likedSet = getLikedSet();
+    const localComments = getLocalComments();
+    return (data || []).map((newPost: any) => {
+      // Normalize isLiked: API field OR localStorage fallback
+      const apiIsLiked = newPost.isLiked ?? newPost.liked ?? newPost.userLiked ?? newPost.hasLiked ?? newPost.likedByMe ?? false;
+      const isLiked = apiIsLiked || likedSet.has(newPost.id);
+      const apiLikesCount = newPost.likesCount ?? newPost._count?.likes ?? newPost.likes?.length ?? 0;
+      const apiComments = Array.isArray(newPost.comments) ? newPost.comments : [];
+      const savedComments = localComments[newPost.id] || [];
+
+      // Merge API comments with local storage optimistic comments
+      const mergedCommentsMap = new Map();
+      apiComments.forEach((c: any) => mergedCommentsMap.set(c.id, c));
+      savedComments.forEach((c: any) => {
+          if (!mergedCommentsMap.has(c.id)) {
+             mergedCommentsMap.set(c.id, c);
+          }
+      });
+      const finalComments = Array.from(mergedCommentsMap.values()).sort((a: any, b: any) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+
+      return {
+        ...newPost,
+        isLiked,
+        likesCount: isLiked && !apiIsLiked ? apiLikesCount + 1 : apiLikesCount,
+        commentsCount: finalComments.length,
+        comments: finalComments,
+      };
+    });
+  };
+
   const loadFeed = async () => {
     try {
       const data = await fetchFeed();
-      setPosts(prevPosts => {
-        return (data || []).map((newPost: any) => {
-          const oldPost = prevPosts.find(p => p.id === newPost.id);
-          if (oldPost) {
-            const optimisticComments = (oldPost.comments || []).filter((c: any) => c.isOptimistic);
-            const serverCommentContents = new Set((newPost.comments || []).map((c: any) => c.content));
-            const uniqueOptimistic = optimisticComments.filter((c: any) => !serverCommentContents.has(c.content));
-            
-            return {
-              ...newPost,
-              isLiked: oldPost.isLiked !== undefined ? oldPost.isLiked : newPost.isLiked,
-              likesCount: oldPost.likesCount !== undefined && oldPost.isLiked !== newPost.isLiked ? oldPost.likesCount : newPost.likesCount,
-              comments: [...(newPost.comments || []), ...uniqueOptimistic]
-            };
-          }
-          return newPost;
-        });
-      });
+      setPosts(prevPosts => normalizePosts(data, prevPosts));
     } catch (err) {
       console.error('Error loading feed:', err);
     } finally {
@@ -82,9 +125,26 @@ const Home = () => {
     if (!newPostContent.trim() && !newPostImage) return;
     setIsPosting(true);
     try {
-      await createPost({ content: newPostContent, imageUrl: newPostImage || undefined });
+      let finalImageUrl = undefined;
+      
+      if (newPostImageFile) {
+        try {
+          const uploadResult = await uploadPhoto(newPostImageFile);
+          finalImageUrl = uploadResult.url || uploadResult;
+        } catch (uploadErr) {
+          console.error("Failed to upload photo:", uploadErr);
+          alert("Failed to upload image. It might be too large.");
+          setIsPosting(false);
+          return;
+        }
+      } else if (newPostImage) {
+        finalImageUrl = newPostImage;
+      }
+
+      await createPost({ content: newPostContent, imageUrl: finalImageUrl });
       setNewPostContent('');
       setNewPostImage(null);
+      setNewPostImageFile(null);
       loadFeed();
     } catch (err) {
       console.error('Error creating post:', err);
@@ -93,14 +153,38 @@ const Home = () => {
     }
   };
 
+  const handleDeletePost = async (postId: number) => {
+    if (!window.confirm('Are you sure you want to delete this post?')) return;
+    
+    // Optimistic UI update
+    setPosts(prev => prev.filter(p => p.id !== postId));
+    
+    try {
+      await deletePost(postId);
+    } catch (err) {
+      console.error('Error deleting post:', err);
+      loadFeed();
+    }
+  };
+
   const handleLike = async (postId: number) => {
-    setPosts(prevPosts => prevPosts.map(post => {
+    const likedSet = getLikedSet();
+    const currentPost = posts.find(p => p.id === postId);
+    const wasLiked = currentPost?.isLiked ?? false;
+    const nowLiked = !wasLiked;
+
+    // Save to localStorage immediately
+    if (nowLiked) likedSet.add(postId);
+    else likedSet.delete(postId);
+    saveLiked(likedSet);
+
+    // Optimistic UI update
+    setPosts(prev => prev.map(post => {
       if (post.id === postId) {
-        const isLiked = !post.isLiked;
         return {
           ...post,
-          isLiked: isLiked,
-          likesCount: isLiked ? (post.likesCount || 0) + 1 : Math.max(0, (post.likesCount || 1) - 1)
+          isLiked: nowLiked,
+          likesCount: nowLiked ? (post.likesCount || 0) + 1 : Math.max(0, (post.likesCount || 1) - 1)
         };
       }
       return post;
@@ -108,109 +192,111 @@ const Home = () => {
 
     try {
       await likePost(postId);
-      await new Promise(resolve => setTimeout(resolve, 500));
-      loadFeed();
     } catch (err) {
       console.error('Error liking post:', err);
-      loadFeed(); 
-    }
-  };
-
-  const handleAddComment = async (postId: number) => {
-      if (!commentContent.trim()) return;
-      
-      const newComment = {
-        id: Date.now(),
-        content: commentContent,
-        authorName: user?.fullName || 'User',
-        createdAt: new Date().toISOString(),
-        isOptimistic: true
-      };
-
-      setPosts(prevPosts => prevPosts.map(post => {
+      // Revert localStorage on error
+      if (nowLiked) likedSet.delete(postId);
+      else likedSet.add(postId);
+      saveLiked(likedSet);
+      // Revert UI
+      setPosts(prev => prev.map(post => {
         if (post.id === postId) {
           return {
             ...post,
-            comments: [...(post.comments || []), newComment]
+            isLiked: wasLiked,
+            likesCount: wasLiked ? (post.likesCount || 0) + 1 : Math.max(0, (post.likesCount || 1) - 1)
           };
         }
         return post;
       }));
+    }
+  };
 
-      const contentToSubmit = commentContent;
-      setCommentContent('');
-      setIsSubmittingComment(true);
+  const handleAddComment = async (postId: number) => {
+    if (!commentContent.trim()) return;
 
-      try {
-         await addComment(postId, contentToSubmit);
-         await new Promise(resolve => setTimeout(resolve, 1000));
-         loadFeed(); 
-      } catch (err) {
-         console.error('Error adding comment:', err);
-         loadFeed();
-      } finally {
-         setIsSubmittingComment(false);
+    const newComment = {
+      id: Date.now(),
+      content: commentContent,
+      authorName: user?.fullName || 'User',
+      userId: user?.id,
+      user: { fullName: user?.fullName || 'User', avatarUrl: (user as any)?.avatar || null },
+      createdAt: new Date().toISOString(),
+      isOptimistic: true
+    };
+
+    setPosts(prev => prev.map(post => {
+      if (post.id === postId) {
+        const updated = [...(post.comments || []), newComment];
+        const localComments = getLocalComments();
+        localComments[postId] = updated;
+        saveLocalComments(localComments);
+        return { ...post, comments: updated, commentsCount: updated.length };
       }
-   };
+      return post;
+    }));
+
+    const text = commentContent;
+    setCommentContent('');
+    setIsSubmittingComment(true);
+    try {
+      await addComment(postId, text);
+      setTimeout(() => loadFeed(), 1000);
+    } catch (err) {
+      console.error('Error adding comment:', err);
+    } finally {
+      setIsSubmittingComment(false);
+    }
+  };
+
+  const handleDeleteComment = async (postId: number, commentId: number) => {
+    setPosts(prev => prev.map(post => {
+      if (post.id === postId) {
+        const updated = (post.comments || []).filter((c: any) => c.id !== commentId);
+        const localComments = getLocalComments();
+        localComments[postId] = updated;
+        saveLocalComments(localComments);
+        return { ...post, comments: updated, commentsCount: updated.length };
+      }
+      return post;
+    }));
+
+    try {
+      await deleteComment(postId, commentId);
+    } catch (err) {
+      console.error('Error deleting comment:', err);
+    }
+  };
+
+  const openShareModal = async (post: any) => {
+    setShareModal(post);
+    setShareSearch('');
+    setShareSent(null);
+    setCopyDone(false);
+    try {
+      const convs = await fetchConversations();
+      setShareConvs(convs || []);
+    } catch {
+      setShareConvs([]);
+    }
+  };
+
+  const handleCopyLink = (postId: number) => {
+    const url = `${window.location.origin}/post/${postId}`;
+    navigator.clipboard?.writeText(url).catch(() => {
+      const el = document.createElement('textarea');
+      el.value = url;
+      document.body.appendChild(el);
+      el.select();
+      document.execCommand('copy');
+      document.body.removeChild(el);
+    });
+    setCopyDone(true);
+    setTimeout(() => setCopyDone(false), 2500);
+  };
 
   return (
-    <div className="min-h-screen bg-[#f8fafc] dark:bg-[#0f172a] font-sans text-slate-900 dark:text-slate-100 transition-colors duration-300">
-      {/* Top Navbar */}
-      <header className="h-20 bg-white dark:bg-[#1e293b] border-b border-slate-200 dark:border-white/10 flex items-center justify-between px-6 lg:px-10 sticky top-0 z-50 shadow-sm">
-        <div className="flex items-center gap-10">
-          <h1 
-            onClick={() => navigate('/')} 
-            className="text-xl font-black text-[#0057b7] dark:text-blue-400 tracking-tight cursor-pointer uppercase"
-          >
-            AII JOB
-          </h1>
-          
-          <nav className="hidden lg:flex items-center gap-8">
-            <button onClick={() => navigate('/jobs')} className="text-sm font-bold text-slate-600 dark:text-slate-300 hover:text-[#0057b7] dark:hover:text-blue-400 transition-colors">Jobs</button>
-            <button onClick={() => navigate('/messages')} className="text-sm font-bold text-slate-600 dark:text-slate-300 hover:text-[#0057b7] dark:hover:text-blue-400 transition-colors">Messaging</button>
-            <button onClick={() => navigate('/connections')} className="text-sm font-bold text-slate-600 dark:text-slate-300 hover:text-[#0057b7] dark:hover:text-blue-400 transition-colors">Connections</button>
-            <button onClick={() => navigate('/notifications')} className="text-sm font-bold text-slate-600 dark:text-slate-300 hover:text-[#0057b7] dark:hover:text-blue-400 transition-colors">Notifications</button>
-          </nav>
-        </div>
-
-        <div className="flex items-center gap-6">
-          <div className="relative hidden md:block">
-            <Search className="w-4 h-4 absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" />
-            <input 
-              type="text" 
-              placeholder="Search professional network..." 
-              className="pl-12 pr-4 py-2.5 bg-slate-100 dark:bg-white/5 border-none rounded-full text-sm w-[300px] focus:ring-2 focus:ring-[#0057b7]/20 dark:text-white outline-none transition-all placeholder:text-slate-400"
-            />
-          </div>
-          <ThemeLangToggle />
-          <div className="relative">
-            <button 
-              onClick={() => setIsProfileMenuOpen(!isProfileMenuOpen)}
-              className="w-10 h-10 rounded-full border-2 border-slate-200 dark:border-white/10 flex items-center justify-center text-[#0057b7] dark:text-blue-400 bg-blue-50 dark:bg-blue-900/20 hover:border-[#0057b7] transition-all overflow-hidden"
-            >
-              {user?.avatar ? (
-                 <img src={user.avatar} alt="Profile" className="w-full h-full object-cover" />
-              ) : (
-                 <img src={`https://ui-avatars.com/api/?name=${encodeURIComponent(user?.fullName || 'User')}&background=random`} alt="Profile" className="w-full h-full object-cover" />
-              )}
-            </button>
-            <AnimatePresence>
-              {isProfileMenuOpen && (
-                <motion.div 
-                  initial={{ opacity: 0, y: 10 }} 
-                  animate={{ opacity: 1, y: 0 }} 
-                  exit={{ opacity: 0, y: 10 }} 
-                  className="absolute top-full right-0 mt-2 w-48 bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-white/10 rounded-2xl shadow-xl overflow-hidden z-50"
-                >
-                   <button onClick={() => { setIsProfileMenuOpen(false); navigate('/profile'); }} className="w-full px-5 py-3 text-sm font-bold text-left hover:bg-slate-50 dark:hover:bg-white/5 text-slate-700 dark:text-slate-300 transition-colors flex items-center gap-3"><User className="w-4 h-4" /> Profile</button>
-                   <button onClick={() => { setIsProfileMenuOpen(false); logout(); navigate('/login'); }} className="w-full px-5 py-3 text-sm font-bold text-left hover:bg-red-50 dark:hover:bg-red-900/10 text-red-600 dark:text-red-400 transition-colors flex items-center gap-3"><LogOut className="w-4 h-4" /> Logout</button>
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </div>
-        </div>
-      </header>
-
+    <>
       {/* Main Layout Grid */}
       <div className="mx-auto flex flex-col lg:flex-row min-h-[calc(100vh-80px)]">
         
@@ -233,33 +319,33 @@ const Home = () => {
               onClick={() => navigate('/dashboard')}
               className="w-full flex items-center gap-4 px-4 py-3.5 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-white/5 rounded-xl font-bold text-sm transition-all"
             >
-              <LayoutDashboard className="w-5 h-5" /> Dashboard
+              <LayoutDashboard className="w-5 h-5" /> {t.dashboard.nav.dashboard}
             </button>
             <button 
               onClick={() => navigate('/home')}
               className="w-full flex items-center gap-4 px-4 py-3.5 bg-blue-50 dark:bg-blue-900/20 text-[#0057b7] dark:text-blue-400 rounded-xl font-bold text-sm transition-all"
             >
-              <HomeIcon className="w-5 h-5" /> Home
+              <HomeIcon className="w-5 h-5" /> {t.dashboard.nav.home}
             </button>
             <button onClick={() => navigate('/applications')} className="w-full flex items-center gap-4 px-4 py-3.5 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-white/5 rounded-xl font-bold text-sm transition-all">
-              <FileText className="w-5 h-5" /> Applications
+              <FileText className="w-5 h-5" /> {t.dashboard.nav.apps}
             </button>
             <button onClick={() => navigate('/messages')} className="w-full flex items-center gap-4 px-4 py-3.5 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-white/5 rounded-xl font-bold text-sm transition-all">
-              <MessageSquare className="w-5 h-5" /> Messages
+              <MessageSquare className="w-5 h-5" /> {t.dashboard.nav.messages}
             </button>
             <button onClick={() => navigate('/jobs')} className="w-full flex items-center gap-4 px-4 py-3.5 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-white/5 rounded-xl font-bold text-sm transition-all">
-              <Brain className="w-5 h-5" /> Jobs
+              <Briefcase className="w-5 h-5" /> {t.dashboard.nav.jobs}
             </button>
           </nav>
 
           {/* Post a Job Button */}
           <button onClick={() => navigate('/organization')} className="w-full bg-[#0057b7] hover:bg-blue-700 text-white font-bold text-sm rounded-xl py-4 mt-10 transition-colors shadow-sm">
-            Post a Job
+            {t.jobs.postJob}
           </button>
         </aside>
 
         {/* Right Side Wrapper for the 3 remaining columns */}
-        <div className="flex-1 bg-[#f3f4f6] dark:bg-[#0f172a] p-6 lg:p-8">
+        <div className="flex-1 p-6 lg:p-8">
            <div className="max-w-[1300px] mx-auto grid grid-cols-1 lg:grid-cols-[280px_1fr_300px] gap-6">
               
         {/* Column 2: Profile Stats & Groups */}
@@ -301,7 +387,6 @@ const Home = () => {
               </div>
            </div>
 
-           {/* Recent Groups */}
            <div className="bg-white dark:bg-[#1e293b] rounded-2xl border border-slate-200 dark:border-white/10 p-5 shadow-sm">
               <h4 className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-4">RECENT GROUPS</h4>
               <div className="space-y-4">
@@ -317,10 +402,8 @@ const Home = () => {
            </div>
         </aside>
 
-        {/* Column 3: Feed Content */}
         <main className="min-w-0 flex flex-col gap-6">
           
-          {/* Post Input */}
           <div className="bg-white dark:bg-[#1e293b] rounded-[1.5rem] border border-slate-200 dark:border-white/10 p-5 shadow-sm">
              <div className="flex gap-4 mb-4">
                 <div className="w-10 h-10 rounded-full overflow-hidden shrink-0 border border-slate-200 dark:border-white/10">
@@ -340,7 +423,7 @@ const Home = () => {
                 <div className="relative w-full h-48 mb-4 rounded-xl overflow-hidden border border-slate-200 dark:border-white/10">
                    <img src={newPostImage} alt="New Post Preview" className="w-full h-full object-cover" />
                    <button 
-                     onClick={() => setNewPostImage(null)}
+                     onClick={() => { setNewPostImage(null); setNewPostImageFile(null); }}
                      className="absolute top-2 right-2 bg-slate-900/50 hover:bg-slate-900/70 text-white rounded-full p-1.5 transition-colors"
                    >
                      <X className="w-4 h-4" />
@@ -442,22 +525,54 @@ const Home = () => {
                     <div className="p-5">
                        <div className="flex justify-between items-start mb-4">
                           <div className="flex gap-3">
-                             <div className="w-10 h-10 rounded-full overflow-hidden border border-slate-200 dark:border-white/10">
-                                <img src={`https://ui-avatars.com/api/?name=${post.authorName}&background=random`} alt="Author" className="w-full h-full object-cover" />
+                             <div 
+                               onClick={() => navigate(`/profile/${post.user?.id || post.userId}`)}
+                               className="w-10 h-10 rounded-full overflow-hidden border border-slate-200 dark:border-white/10 cursor-pointer hover:ring-2 hover:ring-[#0057b7] transition-all"
+                             >
+                                <img src={post.user?.avatarUrl || post.user?.avatar || post.authorAvatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(post.user?.fullName || post.authorName || 'User')}&background=0057b7&color=fff`} alt="Author" className="w-full h-full object-cover" />
                              </div>
-                             <div>
-                                <h4 className="font-bold text-[13px] text-slate-900 dark:text-white hover:text-[#0057b7] cursor-pointer transition-colors">{post.authorName}</h4>
-                                <p className="text-[11px] font-semibold text-slate-500">Director of Engineering at CloudScale</p>
+                             <div onClick={() => navigate(`/profile/${post.user?.id || post.userId}`)}>
+                                <h4 className="font-bold text-[13px] text-slate-900 dark:text-white hover:text-[#0057b7] cursor-pointer transition-colors">{post.user?.fullName || post.authorName || 'User'}</h4>
+                                <p className="text-[11px] font-semibold text-slate-500">{post.user?.profile?.headline || post.authorTitle || 'Professional'}</p>
                              </div>
                           </div>
-                          <button className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors"><MoreHorizontal className="w-5 h-5" /></button>
+                          <div className="flex items-center gap-3 relative">
+                            {((post.user?.id && String(post.user?.id) === String(user?.id)) || (post.authorName === user?.fullName) || String(post.userId) === String(user?.id) || post.user?.fullName === user?.fullName) && (
+                              <button 
+                                onClick={() => handleDeletePost(post.id)}
+                                className="text-slate-400 hover:text-red-500 transition-colors hidden sm:block"
+                                title="Delete Post"
+                              >
+                                <X className="w-5 h-5" />
+                              </button>
+                            )}
+                            <button 
+                              onClick={() => setOpenMenuId(openMenuId === post.id ? null : post.id)}
+                              className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors"
+                            >
+                              <MoreHorizontal className="w-5 h-5" />
+                            </button>
+                            
+                            {openMenuId === post.id && (
+                              <div className="absolute right-0 top-8 w-40 bg-white dark:bg-[#1e293b] rounded-xl shadow-lg border border-slate-200 dark:border-white/10 z-10 py-2">
+                                <button
+                                  onClick={() => {
+                                    handleDeletePost(post.id);
+                                    setOpenMenuId(null);
+                                  }}
+                                  className="w-full text-left px-4 py-2 text-sm text-red-500 hover:bg-slate-50 dark:hover:bg-white/5 font-semibold flex items-center gap-2"
+                                >
+                                  <X className="w-4 h-4" /> Delete Post
+                                </button>
+                              </div>
+                            )}
+                          </div>
                        </div>
                        
                        <p className="text-[13px] text-slate-700 dark:text-slate-300 leading-relaxed font-medium mb-4">
                           {post.content}
                        </p>
 
-                       {/* Post Image */}
                        {(post.imageUrl || post.image) && (
                           <div className="w-full max-h-96 rounded-xl mb-4 overflow-hidden border border-slate-200 dark:border-white/5 flex items-center justify-center bg-slate-50 dark:bg-[#0f172a]">
                              <img src={post.imageUrl || post.image} alt="Post media" className="w-full h-full object-contain max-h-96" />
@@ -465,34 +580,43 @@ const Home = () => {
                        )}
 
                        <div className="flex justify-between text-[11px] font-bold text-slate-400 mb-3 px-1">
-                          <span>{post.likesCount || 0} Likes</span>
-                          <span>{(post.comments?.length) || 0} Comments</span>
+                          <span>{post.likesCount || post._count?.likes || post.likes?.length || 0} Likes</span>
+                          <span>{post.commentsCount || post._count?.comments || post.comments?.length || 0} Comments</span>
                        </div>
 
-                       <div className="flex items-center pt-2 border-t border-slate-100 dark:border-white/10">
-                          <div className="flex gap-1 w-full">
-                             <button 
-                               onClick={() => handleLike(post.id)} 
-                               className={`flex-1 flex items-center justify-center gap-2 transition-all duration-300 py-2.5 rounded-lg hover:bg-slate-50 dark:hover:bg-white/5 ${post.isLiked ? 'text-[#0057b7] dark:text-blue-400' : 'text-slate-500 dark:text-slate-400'}`}
-                             >
-                                <ThumbsUp className={`w-4 h-4 ${post.isLiked ? 'fill-[#0057b7] dark:fill-blue-400' : ''}`} />
-                                <span className="text-xs font-bold">Like</span>
-                             </button>
+                       <div className="flex items-center pt-2 border-t border-slate-100 dark:border-white/10 relative">
+                           <div className="flex gap-1 w-full">
+                              <button 
+                                onClick={() => handleLike(post.id)} 
+                                className={`flex-1 flex items-center justify-center gap-2 transition-all duration-300 py-2.5 rounded-lg hover:bg-slate-50 dark:hover:bg-white/5 ${post.isLiked ? 'text-[#0057b7] dark:text-blue-400' : 'text-slate-500 dark:text-slate-400'}`}
+                              >
+                                 <ThumbsUp className={`w-4 h-4 transition-all ${post.isLiked ? 'fill-[#0057b7] dark:fill-blue-400 scale-110' : ''}`} />
+                                 <span className="text-xs font-bold">{t.dashboard.feed.like}</span>
+                              </button>
 
-                             <button 
-                               onClick={() => setActiveCommentPostId(activeCommentPostId === post.id ? null : post.id)}
-                               className={`flex-1 flex items-center justify-center gap-2 hover:bg-slate-50 dark:hover:bg-white/5 transition-all duration-300 py-2.5 rounded-lg ${activeCommentPostId === post.id ? 'text-[#0057b7] dark:text-blue-400' : 'text-slate-500 dark:text-slate-400'}`}
-                             >
-                                <MessageCircle className="w-4 h-4" /> 
-                                <span className="text-xs font-bold">Comment</span>
-                             </button>
+                              <button 
+                                onClick={() => setActiveCommentPostId(activeCommentPostId === post.id ? null : post.id)}
+                                className={`flex-1 flex items-center justify-center gap-2 hover:bg-slate-50 dark:hover:bg-white/5 transition-all duration-300 py-2.5 rounded-lg ${activeCommentPostId === post.id ? 'text-[#0057b7] dark:text-blue-400' : 'text-slate-500 dark:text-slate-400'}`}
+                              >
+                                 <MessageCircle className="w-4 h-4" /> 
+                                 <span className="text-xs font-bold">{t.dashboard.feed.comment}</span>
+                              </button>
 
-                             <button className="flex-1 flex items-center justify-center gap-2 text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-white/5 transition-all duration-300 py-2.5 rounded-lg">
-                                <Share2 className="w-4 h-4" /> 
-                                <span className="text-xs font-bold">Share</span>
-                             </button>
-                          </div>
-                       </div>
+                              <button 
+                                onClick={() => openShareModal(post)}
+                                className="flex-1 flex items-center justify-center gap-2 text-slate-500 dark:text-slate-400 hover:text-emerald-500 hover:bg-slate-50 dark:hover:bg-white/5 transition-all duration-300 py-2.5 rounded-lg relative"
+                              >
+                                 <Share2 className="w-4 h-4" /> 
+                                 <span className="text-xs font-bold">{t.dashboard.feed.share}</span>
+                              </button>
+                           </div>
+                           {/* Share Toast */}
+                           {shareToast === post.id && (
+                             <div className="absolute -top-8 right-0 bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-[11px] font-bold px-3 py-1.5 rounded-full shadow-lg animate-fade-in">
+                               ✓ Link copied!
+                             </div>
+                           )}
+                        </div>
 
                        <AnimatePresence>
                           {activeCommentPostId === post.id && (
@@ -505,28 +629,43 @@ const Home = () => {
                                 {/* Comments List */}
                                 <div className="space-y-4 max-h-[300px] overflow-y-auto pr-2">
                                    {post.comments && post.comments.length > 0 ? (
-                                      post.comments.map((comment: any) => (
-                                         <div key={comment.id} className="flex gap-3">
-                                            <div className="w-8 h-8 rounded-full flex-shrink-0 overflow-hidden border border-slate-200 dark:border-white/10">
-                                               <img 
-                                                 src={`https://ui-avatars.com/api/?name=${comment.authorName || 'User'}&background=random`} 
-                                                 alt={comment.authorName} 
-                                                 className="w-full h-full object-cover"
-                                               />
-                                            </div>
-                                            <div className="flex-1 bg-slate-50 dark:bg-white/5 rounded-2xl p-4 border border-slate-100 dark:border-white/5">
-                                               <div className="flex justify-between items-center mb-2">
-                                                  <span className="text-xs font-bold text-slate-900 dark:text-white">{comment.authorName}</span>
-                                                  <span className="text-[10px] font-bold text-slate-400">{new Date(comment.createdAt).toLocaleDateString()}</span>
-                                               </div>
-                                               <p className="text-sm text-slate-600 dark:text-slate-300 font-medium leading-relaxed">{comment.content}</p>
-                                            </div>
-                                         </div>
-                                      ))
+                                      post.comments.map((comment: any) => {
+                                          const commentAuthor = comment.user?.fullName || comment.authorName || comment.author?.fullName || 'User';
+                                          const commentAvatar = comment.user?.avatarUrl || comment.user?.avatar || null;
+                                          return (
+                                          <div key={comment.id} className="flex gap-3 group relative">
+                                             <div className="w-8 h-8 rounded-full flex-shrink-0 overflow-hidden border border-slate-200 dark:border-white/10">
+                                                <img 
+                                                  src={commentAvatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(commentAuthor)}&background=0057b7&color=fff`} 
+                                                  alt={commentAuthor} 
+                                                  className="w-full h-full object-cover"
+                                                />
+                                             </div>
+                                             <div className="flex-1 bg-slate-50 dark:bg-[#1e293b] rounded-2xl p-4 border border-slate-100 dark:border-white/5 shadow-sm">
+                                                <div className="flex justify-between items-center mb-2">
+                                                   <span className="text-xs font-bold text-slate-900 dark:text-white">{commentAuthor}</span>
+                                                   <div className="flex items-center gap-2">
+                                                       <span className="text-[10px] font-bold text-slate-400">{new Date(comment.createdAt).toLocaleDateString()}</span>
+                                                       {((comment.userId && comment.userId === user?.id) || (comment.authorName === user?.fullName) || comment.isOptimistic) && (
+                                                         <button 
+                                                           onClick={() => handleDeleteComment(post.id, comment.id)} 
+                                                           className="text-slate-400 hover:text-red-500 opacity-0 group-hover:opacity-100 transition-opacity"
+                                                           title="Delete Comment"
+                                                         >
+                                                           <X className="w-4 h-4" />
+                                                         </button>
+                                                       )}
+                                                   </div>
+                                                </div>
+                                                <p className="text-sm text-slate-600 dark:text-slate-300 font-medium leading-relaxed">{comment.content}</p>
+                                             </div>
+                                          </div>
+                                          );
+                                       })
                                    ) : (
-                                      <div className="text-center py-4 text-sm font-medium text-slate-400">
-                                         No comments yet. Be the first to reply!
-                                      </div>
+                                       <div className="text-center py-4 text-sm font-medium text-slate-400">
+                                          {t.dashboard.feed.noComments || "No comments yet."}
+                                       </div>
                                    )}
                                 </div>
 
@@ -538,7 +677,7 @@ const Home = () => {
                                       <textarea 
                                          value={commentContent}
                                          onChange={(e) => setCommentContent(e.target.value)}
-                                         placeholder="Write a comment..."
+                                          placeholder={t.dashboard.feed.placeholder}
                                          className="w-full bg-[#f8fafc] dark:bg-white/5 border border-slate-200 dark:border-white/10 rounded-2xl py-3 px-5 text-sm font-medium focus:ring-2 focus:ring-[#0057b7]/20 dark:text-white transition-all resize-none min-h-[80px] outline-none"
                                       />
                                       <div className="flex justify-end">
@@ -547,7 +686,7 @@ const Home = () => {
                                             disabled={isSubmittingComment || !commentContent.trim()}
                                             className="bg-[#0057b7] hover:bg-blue-700 text-white px-6 py-2 rounded-full font-black text-xs shadow-lg shadow-blue-500/20 disabled:opacity-50 transition-colors"
                                          >
-                                            {isSubmittingComment ? 'Sending...' : 'Comment'}
+                                             {isSubmittingComment ? t.dashboard.feed.posting : t.dashboard.feed.comment}
                                          </button>
                                       </div>
                                    </div>
@@ -566,7 +705,7 @@ const Home = () => {
         <aside className="flex flex-col gap-6">
           {/* Network Growth */}
           <div className="bg-white dark:bg-[#1e293b] rounded-[1.5rem] p-5 border border-slate-200 dark:border-white/10 shadow-sm">
-            <h3 className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-4">NETWORK GROWTH</h3>
+            <h3 className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-4">{t.dashboard.sidebar.growth}</h3>
             
             <div className="space-y-4">
               {/* Person 1 */}
@@ -619,26 +758,26 @@ const Home = () => {
             </div>
             
             <button className="w-full mt-4 text-[11px] font-bold text-[#0057b7] hover:underline">
-               View More Suggestions
+                {t.dashboard.sidebar.more}
             </button>
           </div>
 
           {/* Trending Roles */}
           <div className="bg-white dark:bg-[#1e293b] rounded-[1.5rem] p-5 border border-slate-200 dark:border-white/10 shadow-sm">
-            <h3 className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-4">TRENDING ROLES</h3>
+            <h3 className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-4">{t.dashboard.sidebar.trending}</h3>
             
             <div className="space-y-4 mb-6">
               <div>
                  <h5 className="text-[13px] font-bold text-slate-900 dark:text-white cursor-pointer hover:text-[#0057b7]">Design Systems Architect</h5>
-                 <p className="text-[10px] text-slate-500">84 new openings this week</p>
+                 <p className="text-[10px] text-slate-500">84 {t.dashboard.sidebar.openings}</p>
               </div>
               <div>
                  <h5 className="text-[13px] font-bold text-slate-900 dark:text-white cursor-pointer hover:text-[#0057b7]">Growth Marketing Lead</h5>
-                 <p className="text-[10px] text-slate-500">145 new openings this week</p>
+                 <p className="text-[10px] text-slate-500">145 {t.dashboard.sidebar.openings}</p>
               </div>
               <div>
                  <h5 className="text-[13px] font-bold text-slate-900 dark:text-white cursor-pointer hover:text-[#0057b7]">Solidity Engineer</h5>
-                 <p className="text-[10px] text-slate-500">32 new openings this week</p>
+                 <p className="text-[10px] text-slate-500">32 {t.dashboard.sidebar.openings}</p>
               </div>
             </div>
 
@@ -650,10 +789,109 @@ const Home = () => {
           </div>
         </aside>
 
-            </div>
-        </div>
       </div>
     </div>
+  </div>
+      {/* ===== SHARE MODAL ===== */}
+      <AnimatePresence>
+        {shareModal && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-[200] flex items-center justify-center bg-black/60 backdrop-blur-sm px-4"
+            onClick={() => setShareModal(null)}
+          >
+            <motion.div
+              initial={{ scale: 0.92, opacity: 0, y: 20 }}
+              animate={{ scale: 1, opacity: 1, y: 0 }}
+              exit={{ scale: 0.92, opacity: 0, y: 20 }}
+              transition={{ type: 'spring', stiffness: 300, damping: 25 }}
+              className="bg-white dark:bg-[#1e293b] rounded-3xl shadow-2xl w-full max-w-md p-6 relative"
+              onClick={e => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between mb-5">
+                <h3 className="text-lg font-black text-slate-900 dark:text-white">Share Post</h3>
+                <button onClick={() => setShareModal(null)} className="w-8 h-8 flex items-center justify-center rounded-full hover:bg-slate-100 dark:hover:bg-white/10 text-slate-400">
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="bg-slate-50 dark:bg-white/5 rounded-2xl p-3 mb-4 flex gap-3 items-start">
+                <div className="w-8 h-8 rounded-full bg-[#0057b7] flex items-center justify-center text-white text-xs font-black shrink-0">
+                  {(shareModal.authorName || shareModal.user?.fullName || 'U').charAt(0).toUpperCase()}
+                </div>
+                <p className="text-sm text-slate-700 dark:text-slate-300 font-medium line-clamp-2">{shareModal.content}</p>
+              </div>
+
+              <button
+                onClick={() => handleCopyLink(shareModal.id)}
+                className={`w-full flex items-center gap-3 px-4 py-3 rounded-2xl border-2 transition-all mb-4 font-bold text-sm ${
+                  copyDone
+                    ? 'border-emerald-400 bg-emerald-50 dark:bg-emerald-900/20 text-emerald-600'
+                    : 'border-slate-200 dark:border-white/10 hover:border-[#0057b7] text-slate-700 dark:text-slate-300'
+                }`}
+              >
+                <div className={`w-9 h-9 rounded-xl flex items-center justify-center ${copyDone ? 'bg-emerald-100 dark:bg-emerald-900/30' : 'bg-slate-100 dark:bg-white/10'}`}>
+                  <Share2 className="w-4 h-4" />
+                </div>
+                {copyDone ? '✓ Link copied to clipboard!' : 'Copy link'}
+              </button>
+
+              <p className="text-xs font-bold text-slate-500 mb-2 uppercase tracking-wide">Send to someone</p>
+              <input
+                type="text"
+                placeholder="Search conversations..."
+                value={shareSearch}
+                onChange={e => setShareSearch(e.target.value)}
+                className="w-full px-4 py-2.5 bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 rounded-xl text-sm font-medium outline-none focus:ring-2 focus:ring-[#0057b7]/20 dark:text-white mb-3"
+              />
+
+              <div className="space-y-1 max-h-52 overflow-y-auto">
+                {shareConvs.length === 0 ? (
+                  <p className="text-center text-sm text-slate-400 py-6">No conversations yet. Start a conversation first.</p>
+                ) : shareConvs
+                  .filter((c) => {
+                    const name = c.participantName || c.otherUser?.fullName || c.otherUser?.full_name || c.participant?.fullName || c.title || '';
+                    return name.toLowerCase().includes(shareSearch.toLowerCase());
+                  })
+                  .map((conv) => {
+                    const name = conv.participantName || conv.otherUser?.fullName || conv.otherUser?.full_name || conv.participant?.fullName || conv.title || 'Unknown';
+                    const avatar = conv.participantAvatar || conv.otherUser?.avatarUrl || conv.otherUser?.avatar || null;
+                    const isSent = shareSent === conv.id;
+                    return (
+                      <button
+                        key={conv.id}
+                        onClick={() => {
+                          setShareSent(conv.id);
+                          setTimeout(() => {
+                            setShareModal(null);
+                            navigate('/messages');
+                          }, 1200);
+                        }}
+                        className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl transition-all ${isSent ? 'bg-emerald-50 dark:bg-emerald-900/20' : 'hover:bg-slate-50 dark:hover:bg-white/5'}`}
+                      >
+                        <div className="w-9 h-9 rounded-full overflow-hidden shrink-0 bg-[#0057b7] flex items-center justify-center">
+                          {avatar
+                            ? <img src={avatar} alt={name} className="w-full h-full object-cover" />
+                            : <span className="text-white text-sm font-black">{name.charAt(0).toUpperCase()}</span>
+                          }
+                        </div>
+                        <span className="flex-1 text-sm font-bold text-slate-700 dark:text-slate-300 text-left">{name}</span>
+                        {isSent
+                          ? <span className="text-xs font-bold text-emerald-500">✓ Sent</span>
+                          : <span className="text-xs font-bold text-[#0057b7]">Send</span>
+                        }
+                      </button>
+                    );
+                  })
+                }
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </>
   );
 };
 

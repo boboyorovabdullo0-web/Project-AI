@@ -97,8 +97,8 @@ const LoginWexie = () => {
       <div className="flex-1 flex items-center justify-center p-8 md:p-16">
          <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="w-full max-w-md">
             <div className="mb-10">
-               <h2 className="text-4xl font-black text-slate-900 dark:text-white mb-2 tracking-tighter">Login</h2>
-               <p className="text-slate-500 dark:text-slate-400 font-medium">Stay updated on your professional world</p>
+               <h2 className="text-4xl font-black text-slate-900 dark:text-white mb-2 tracking-tighter">{l.signin}</h2>
+               <p className="text-slate-500 dark:text-slate-400 font-medium">{l.subtitle}</p>
             </div>
 
             {error && (
@@ -141,7 +141,7 @@ const LoginWexie = () => {
 
                <div className="flex items-center gap-3 px-1">
                   <input type="checkbox" id="remember" className="w-4 h-4 rounded border-slate-300 text-[#0057b7] focus:ring-[#0057b7]" />
-                  <label htmlFor="remember" className="text-xs font-bold text-slate-500 dark:text-slate-400 cursor-pointer">Remember me</label>
+                  <label htmlFor="remember" className="text-xs font-bold text-slate-500 dark:text-slate-400 cursor-pointer">{l.rememberMe}</label>
                </div>
 
                <button 
@@ -149,12 +149,12 @@ const LoginWexie = () => {
                   disabled={isLoading}
                   className="w-full bg-[#0057b7] text-white py-4 rounded-xl font-black text-sm uppercase tracking-widest hover:bg-[#004182] transition-all shadow-xl shadow-blue-500/20 active:scale-95 disabled:opacity-50"
                >
-                  {isLoading ? '...' : 'Sign In'}
+                  {isLoading ? '...' : l.signin}
                </button>
 
                <div className="relative flex items-center justify-center py-4">
                   <div className="absolute w-full h-px bg-slate-200 dark:bg-white/10" />
-                  <span className="relative px-4 bg-white dark:bg-[#020617] text-[10px] font-black text-slate-400 uppercase tracking-widest">or continue with</span>
+                  <span className="relative px-4 bg-white dark:bg-[#020617] text-[10px] font-black text-slate-400 uppercase tracking-widest">{l.or}</span>
                </div>
 
                <div className="grid grid-cols-2 gap-4">
@@ -169,7 +169,7 @@ const LoginWexie = () => {
                </div>
 
                <p className="text-center text-xs font-bold text-slate-400 pt-6">
-                  New to Ledger? <Link to="/register" className="text-[#0057b7] hover:underline">Join now</Link>
+                  {l.signup} <Link to="/register" className="text-[#0057b7] hover:underline">{l.signupLink}</Link>
                </p>
             </form>
          </motion.div>

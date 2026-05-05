@@ -22,7 +22,7 @@ const iconMap: Record<NotifType, { icon: any; bg: string; color: string }> = {
 
 const Notifications = () => {
   const navigate = useNavigate();
-  const { user, token, logout } = useApp();
+  const { t, user, token, logout } = useApp();
   const [isProfileMenuOpen, setIsProfileMenuOpen] = useState(false);
   const [notifications, setNotifications] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -125,67 +125,37 @@ const Notifications = () => {
       </div>
       <nav className="flex-1 space-y-1">
         {[
-          { label: 'Dashboard', icon: LayoutDashboard, path: '/dashboard' },
-          { label: 'Home', icon: HomeIcon, path: '/home' },
-          { label: 'Jobs', icon: Briefcase, path: '/jobs' },
-          { label: 'Applications', icon: FileText, path: '/applications' },
-          { label: 'Messages', icon: MessageSquare, path: '/messages' },
+          { label: t.dashboard.nav.dashboard, icon: LayoutDashboard, path: '/dashboard' },
+          { label: t.dashboard.nav.home, icon: HomeIcon, path: '/home' },
+          { label: t.dashboard.nav.jobs, icon: Briefcase, path: '/jobs' },
+          { label: t.dashboard.nav.apps, icon: FileText, path: '/applications' },
+          { label: t.dashboard.nav.messages, icon: MessageSquare, path: '/messages' },
         ].map(({ label, icon: Icon, path }) => (
           <button key={label} onClick={() => navigate(path)} className="w-full flex items-center gap-4 px-4 py-3.5 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-white/5 rounded-xl font-bold text-sm transition-all">
             <Icon className="w-5 h-5" /> {label}
           </button>
         ))}
       </nav>
-      <button onClick={() => navigate('/jobs')} className="w-full bg-[#0057b7] hover:bg-blue-700 text-white font-bold text-sm rounded-xl py-4 mt-10 transition-colors shadow-sm">Post a Job</button>
+      <button onClick={() => navigate('/organization')} className="w-full bg-[#0057b7] hover:bg-blue-700 text-white font-bold text-sm rounded-xl py-4 mt-10 transition-colors shadow-sm">{t.jobs.postJob}</button>
     </aside>
   );
 
   return (
-    <div className="min-h-screen bg-[#f8fafc] dark:bg-[#0f172a] font-sans text-slate-900 dark:text-slate-100 transition-colors duration-300">
-      {/* Navbar */}
-      <header className="h-20 bg-white dark:bg-[#1e293b] border-b border-slate-200 dark:border-white/10 flex items-center justify-between px-6 lg:px-10 sticky top-0 z-50 shadow-sm">
-        <div className="flex items-center gap-10">
-          <h1 onClick={() => navigate('/')} className="text-xl font-black text-[#0057b7] dark:text-blue-400 tracking-tight cursor-pointer uppercase">AII JOB</h1>
-          <nav className="hidden lg:flex items-center gap-8">
-            <button onClick={() => navigate('/jobs')} className="text-sm font-bold text-slate-600 dark:text-slate-300 hover:text-[#0057b7] transition-colors">Jobs</button>
-            <button onClick={() => navigate('/messages')} className="text-sm font-bold text-slate-600 dark:text-slate-300 hover:text-[#0057b7] transition-colors">Messaging</button>
-            <button onClick={() => navigate('/connections')} className="text-sm font-bold text-slate-600 dark:text-slate-300 hover:text-[#0057b7] transition-colors">Connections</button>
-            <button onClick={() => navigate('/notifications')} className="text-sm font-bold text-[#0057b7] dark:text-blue-400 transition-colors flex items-center gap-1.5">
-              Notifications
-              {unreadCount > 0 && <span className="w-5 h-5 bg-[#0057b7] dark:bg-blue-500 text-white text-[10px] font-black rounded-full flex items-center justify-center">{unreadCount}</span>}
-            </button>
-          </nav>
-        </div>
-        <div className="relative">
-          <button onClick={() => setIsProfileMenuOpen(!isProfileMenuOpen)} className="w-10 h-10 rounded-full border-2 border-slate-200 dark:border-white/10 overflow-hidden hover:border-[#0057b7] transition-all">
-            <img src={user?.avatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(user?.fullName || 'User')}&background=0057b7&color=fff`} alt="Profile" className="w-full h-full object-cover" />
-          </button>
-          <AnimatePresence>
-            {isProfileMenuOpen && (
-              <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 10 }} className="absolute top-full right-0 mt-2 w-48 bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-white/10 rounded-2xl shadow-xl overflow-hidden z-50">
-                <button onClick={() => { setIsProfileMenuOpen(false); navigate('/profile'); }} className="w-full px-5 py-3 text-sm font-bold text-left hover:bg-slate-50 dark:hover:bg-white/5 text-slate-700 dark:text-slate-300 flex items-center gap-3"><User className="w-4 h-4" /> Profile</button>
-                <button onClick={() => { logout(); navigate('/login'); }} className="w-full px-5 py-3 text-sm font-bold text-left hover:bg-red-50 text-red-600 dark:text-red-400 flex items-center gap-3"><LogOut className="w-4 h-4" /> Logout</button>
-              </motion.div>
-            )}
-          </AnimatePresence>
-        </div>
-      </header>
-
+    <>
       <div className="mx-auto flex flex-col lg:flex-row min-h-[calc(100vh-80px)] max-w-[1500px]">
         <NavSidebar />
-
-        <main className="flex-1 p-6 lg:p-10">
+        <main className="flex-1 p-6 lg:p-10 overflow-y-auto">
           <div className="max-w-[800px] mx-auto">
             {/* Header */}
             <div className="flex items-center justify-between mb-6">
               <div>
-                <h1 className="text-3xl font-black text-slate-900 dark:text-white">Notifications</h1>
+                <h1 className="text-3xl font-black text-slate-900 dark:text-white">{t.notifications.title}</h1>
                 {unreadCount > 0 && <p className="text-sm font-medium text-slate-500 mt-1">{unreadCount} unread notifications</p>}
               </div>
               {unreadCount > 0 && (
                 <button onClick={markAllRead} disabled={markingAll} className="flex items-center gap-2 px-4 py-2 bg-white dark:bg-[#1e293b] border border-slate-200 dark:border-white/10 rounded-xl text-sm font-bold text-slate-600 dark:text-slate-300 hover:border-[#0057b7] hover:text-[#0057b7] transition-all shadow-sm disabled:opacity-60">
                   {markingAll ? <div className="w-3.5 h-3.5 border-2 border-current border-t-transparent rounded-full animate-spin" /> : <CheckCheck className="w-3.5 h-3.5" />}
-                  Mark all read
+                  {t.notifications.markAllRead}
                 </button>
               )}
             </div>
@@ -203,8 +173,7 @@ const Notifications = () => {
             ) : filtered.length === 0 ? (
               <div className="text-center py-20">
                 <Bell className="w-14 h-14 mx-auto mb-4 text-slate-200 dark:text-white/10" />
-                <h3 className="font-bold text-slate-500 mb-1">All clear!</h3>
-                <p className="text-sm text-slate-400">No notifications here</p>
+                <h3 className="font-bold text-slate-500 mb-1">{t.notifications.noNotifications}</h3>
               </div>
             ) : (
               <div className="space-y-3">
@@ -251,7 +220,7 @@ const Notifications = () => {
           </div>
         </main>
       </div>
-    </div>
+    </>
   );
 };
 

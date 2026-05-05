@@ -6,6 +6,7 @@ import {
   MapPin, Clock, DollarSign, Filter, ChevronRight, ChevronDown, Star, Zap,
   Building2, Users, BookmarkPlus, X, User, LogOut, Bell, SlidersHorizontal
 } from 'lucide-react';
+import { motion, AnimatePresence } from 'framer-motion';
 import ThemeLangToggle from './ThemeLangToggle';
 
 const JOB_TYPES = ['FullTime', 'PartTime', 'Contract', 'Internship', 'Freelance'];
@@ -13,7 +14,7 @@ const EXP_LEVELS = ['Junior', 'MidLevel', 'Senior', 'Lead', 'Executive'];
 
 const Jobs = () => {
   const navigate = useNavigate();
-  const { user, token, logout } = useApp();
+  const { t, user, token, logout, fetchJobsPaged, applyToJob, fetchApplicationsByUser } = useApp();
   const [isProfileMenuOpen, setIsProfileMenuOpen] = useState(false);
   const [jobs, setJobs] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -27,6 +28,10 @@ const Jobs = () => {
   const [applying, setApplying] = useState<number | null>(null);
   const [applySuccess, setApplySuccess] = useState<number | null>(null);
   const [showFilters, setShowFilters] = useState(false);
+  const [selectedJob, setSelectedJob] = useState<any | null>(null);
+  const [applicants, setApplicants] = useState<any[]>([]);
+  const [isLoadingApplicants, setIsLoadingApplicants] = useState(false);
+  const [appliedJobIds, setAppliedJobIds] = useState<Set<number>>(new Set());
 
   const API_URL = import.meta.env.VITE_API_URL;
 
@@ -42,34 +47,28 @@ const Jobs = () => {
   const fetchJobs = async () => {
     setIsLoading(true);
     try {
-      const params = new URLSearchParams();
-      if (searchTitle) params.set('Title', searchTitle);
-      if (searchLocation) params.set('Location', searchLocation);
-      if (selectedType) params.set('JobType', selectedType);
-      if (selectedExp) params.set('ExperienceLevel', selectedExp);
-      params.set('PageNumber', String(page));
-      params.set('PageSize', '10');
+      const params: any = {
+        pageNumber: page,
+        pageSize: 10,
+        title: searchTitle || '',
+        location: searchLocation || ''
+      };
+      if (selectedType) params.jobType = selectedType;
+      if (selectedExp) params.experienceLevel = selectedExp;
 
-      const res = await fetch(`${API_URL}/api/Job/paged?${params.toString()}`, {
-        headers: { Authorization: `Bearer ${token}`, accept: 'application/json' }
-      });
-      if (res.ok) {
-        const data = await res.json();
-        if (data?.data?.items?.length > 0) {
-          setJobs(data.data.items);
-          setTotalPages(data.data.totalPages || 1);
-          setTotalCount(data.data.totalCount || data.data.items.length);
-        } else {
-          setJobs(mockJobs);
-          setTotalPages(1);
-          setTotalCount(mockJobs.length);
-        }
+      const data = await fetchJobsPaged(params);
+      
+      if (data?.items?.length > 0) {
+        setJobs(data.items);
+        setTotalPages(data.totalPages || 1);
+        setTotalCount(data.totalCount || data.items.length);
       } else {
         setJobs(mockJobs);
         setTotalPages(1);
         setTotalCount(mockJobs.length);
       }
-    } catch {
+    } catch (error) {
+      console.error('Fetch jobs error:', error);
       setJobs(mockJobs);
       setTotalPages(1);
       setTotalCount(mockJobs.length);
@@ -78,7 +77,23 @@ const Jobs = () => {
     }
   };
 
-  useEffect(() => { fetchJobs(); }, [page]);
+  const fetchAppliedJobs = async () => {
+    if (!user?.id) return;
+    try {
+      const apps = await fetchApplicationsByUser(user.id);
+      if (Array.isArray(apps)) {
+        const ids = new Set(apps.map((a: any) => Number(a.jobId)));
+        setAppliedJobIds(ids);
+      }
+    } catch (err) {
+      console.error('Fetch applied jobs error:', err);
+    }
+  };
+
+  useEffect(() => { 
+    fetchJobs(); 
+    fetchAppliedJobs();
+  }, [page, user?.id]);
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
@@ -86,24 +101,54 @@ const Jobs = () => {
     fetchJobs();
   };
 
-  const handleApply = async (jobId: number) => {
-    setApplying(jobId);
+  const handleApply = async (e: React.MouseEvent, jobId: any) => {
+    e.stopPropagation();
+    const nid = Number(jobId);
+    if (!nid || applying === nid || appliedJobIds.has(nid)) return;
+    
+    setApplying(nid);
     try {
-      const res = await fetch(`${API_URL}/api/JobApplication`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json',
-          accept: 'application/json'
-        },
-        body: JSON.stringify({ jobId, coverLetter: '' })
-      });
-      if (res.ok) {
-        setApplySuccess(jobId);
+      await applyToJob(nid, '');
+      setApplySuccess(nid);
+      setAppliedJobIds(prev => new Set([...prev, nid]));
+      setTimeout(() => setApplySuccess(null), 3000);
+    } catch (error: any) {
+      console.error('Apply error:', error);
+      const errorStr = error.message?.toLowerCase() || '';
+      if (errorStr.includes('409') || errorStr.includes('already applied')) {
+        // If the server says we already applied, just update the UI state silently
+        setAppliedJobIds(prev => new Set([...prev, nid]));
+        setApplySuccess(nid);
         setTimeout(() => setApplySuccess(null), 3000);
+      } else {
+        alert(error.message || "Failed to apply");
       }
-    } catch {}
-    setApplying(null);
+    } finally {
+      setApplying(null);
+    }
+  };
+
+  const handleJobClick = async (job: any) => {
+    setSelectedJob(job);
+    setIsLoadingApplicants(true);
+    try {
+      const data = await fetchApplicationsByJob(job.id);
+      if (data && data.length > 0) {
+        setApplicants(data);
+      } else {
+        // Fallback to mock candidates for demonstration
+        setApplicants([
+          { id: 101, name: 'Sarah Jenkins', role: 'Product Designer', matchScore: 96, status: 'Interviewing', avatar: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?auto=format&fit=crop&q=80&w=150' },
+          { id: 102, name: 'Marcus Chen', role: 'UX Engineer', matchScore: 82, status: 'New', avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&q=80&w=150' },
+          { id: 103, name: 'Elena Rodriguez', role: 'UI Architect', matchScore: 94, status: 'Offered', avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=150' }
+        ]);
+      }
+    } catch (error) {
+      console.error('Fetch applicants error:', error);
+      setApplicants([]);
+    } finally {
+      setIsLoadingApplicants(false);
+    }
   };
 
   const getTypeColor = (type: string) => {
@@ -131,8 +176,8 @@ const Jobs = () => {
   const formatDate = (dateStr: string) => {
     const d = new Date(dateStr);
     const diff = Math.floor((Date.now() - d.getTime()) / 86400000);
-    if (diff === 0) return 'Today';
-    if (diff === 1) return '1 day ago';
+    if (diff === 0) return t.dashboard.feed.justNow || 'Just now';
+    if (diff === 1) return t.messages.yesterday || 'Yesterday';
     return `${diff} days ago`;
   };
 
@@ -144,17 +189,17 @@ const Jobs = () => {
         </div>
         <div>
           <h3 className="font-bold text-sm text-slate-900 dark:text-white">{user?.fullName || 'User'}</h3>
-          <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 mt-0.5">Member</p>
+          <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 mt-0.5">{t.messages.member}</p>
         </div>
       </div>
 
       <nav className="flex-1 space-y-1">
         {[
-          { label: 'Dashboard', icon: LayoutDashboard, path: '/dashboard' },
-          { label: 'Home', icon: HomeIcon, path: '/home' },
-          { label: 'Jobs', icon: Briefcase, path: '/jobs', active: true },
-          { label: 'Applications', icon: FileText, path: '/applications' },
-          { label: 'Messages', icon: MessageSquare, path: '/messages' },
+          { label: t.dashboard.nav.dashboard, icon: LayoutDashboard, path: '/dashboard' },
+          { label: t.dashboard.nav.home, icon: HomeIcon, path: '/home' },
+          { label: t.dashboard.nav.jobs, icon: Briefcase, path: '/jobs', active: true },
+          { label: t.dashboard.nav.apps, icon: FileText, path: '/applications' },
+          { label: t.dashboard.nav.messages, icon: MessageSquare, path: '/messages' },
         ].map(({ label, icon: Icon, path, active }) => (
           <button
             key={label}
@@ -169,54 +214,21 @@ const Jobs = () => {
       </nav>
 
       <button onClick={() => navigate('/organization')} className="w-full bg-[#0057b7] hover:bg-blue-700 text-white font-bold text-sm rounded-xl py-4 mt-10 transition-colors shadow-sm flex items-center justify-center gap-2">
-        <Briefcase className="w-4 h-4" /> Post a Job
+        <Briefcase className="w-4 h-4" /> {t.jobs.postJob}
       </button>
     </aside>
   );
 
   return (
-    <div className="min-h-screen bg-[#f8fafc] dark:bg-[#0f172a] font-sans text-slate-900 dark:text-slate-100 transition-colors duration-300">
-      {/* Navbar */}
-      <header className="h-20 bg-white dark:bg-[#1e293b] border-b border-slate-200 dark:border-white/10 flex items-center justify-between px-6 lg:px-10 sticky top-0 z-50 shadow-sm">
-        <div className="flex items-center gap-10">
-          <h1 onClick={() => navigate('/')} className="text-xl font-black text-[#0057b7] dark:text-blue-400 tracking-tight cursor-pointer uppercase">AII JOB</h1>
-          <nav className="hidden lg:flex items-center gap-8">
-            <button onClick={() => navigate('/jobs')} className="text-sm font-bold text-[#0057b7] dark:text-blue-400 transition-colors">Jobs</button>
-            <button onClick={() => navigate('/messages')} className="text-sm font-bold text-slate-600 dark:text-slate-300 hover:text-[#0057b7] transition-colors">Messaging</button>
-            <button onClick={() => navigate('/connections')} className="text-sm font-bold text-slate-600 dark:text-slate-300 hover:text-[#0057b7] transition-colors">Connections</button>
-            <button onClick={() => navigate('/notifications')} className="text-sm font-bold text-slate-600 dark:text-slate-300 hover:text-[#0057b7] transition-colors">Notifications</button>
-          </nav>
-        </div>
-        <div className="flex items-center gap-4">
-          <form onSubmit={handleSearch} className="relative hidden md:flex items-center">
-            <Search className="w-4 h-4 absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" />
-            <input type="text" value={searchTitle} onChange={e => setSearchTitle(e.target.value)} placeholder="Search jobs..." className="pl-12 pr-4 py-2.5 bg-slate-100 dark:bg-white/5 border-none rounded-full text-sm w-[250px] focus:ring-2 focus:ring-[#0057b7]/20 dark:text-white outline-none placeholder:text-slate-400" />
-          </form>
-          <ThemeLangToggle />
-          <div className="relative">
-            <button onClick={() => setIsProfileMenuOpen(!isProfileMenuOpen)} className="w-10 h-10 rounded-full border-2 border-slate-200 dark:border-white/10 overflow-hidden hover:border-[#0057b7] transition-all">
-              <img src={user?.avatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(user?.fullName || 'User')}&background=0057b7&color=fff`} alt="Profile" className="w-full h-full object-cover" />
-            </button>
-            <AnimatePresence>
-              {isProfileMenuOpen && (
-                <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 10 }} className="absolute top-full right-0 mt-2 w-48 bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-white/10 rounded-2xl shadow-xl overflow-hidden z-50">
-                  <button onClick={() => { setIsProfileMenuOpen(false); navigate('/profile'); }} className="w-full px-5 py-3 text-sm font-bold text-left hover:bg-slate-50 dark:hover:bg-white/5 text-slate-700 dark:text-slate-300 flex items-center gap-3"><User className="w-4 h-4" /> Profile</button>
-                  <button onClick={() => { logout(); navigate('/login'); }} className="w-full px-5 py-3 text-sm font-bold text-left hover:bg-red-50 text-red-600 dark:text-red-400 flex items-center gap-3"><LogOut className="w-4 h-4" /> Logout</button>
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </div>
-        </div>
-      </header>
-
+    <>
       <div className="mx-auto flex flex-col lg:flex-row min-h-[calc(100vh-80px)] max-w-[1500px]">
         <NavSidebar />
 
         <main className="flex-1 p-6 lg:p-10">
           {/* Page Header */}
           <div className="mb-8">
-            <h1 className="text-3xl font-black text-slate-900 dark:text-white mb-2">Browse Jobs</h1>
-            <p className="text-sm font-medium text-slate-500 dark:text-slate-400">{totalCount.toLocaleString()} opportunities available — find your perfect match</p>
+            <h1 className="text-3xl font-black text-slate-900 dark:text-white mb-2">{t.jobs.title}</h1>
+            <p className="text-sm font-medium text-slate-500 dark:text-slate-400">{totalCount.toLocaleString()} {t.jobs.subtitle}</p>
           </div>
 
           {/* Search + Filter Bar */}
@@ -224,16 +236,16 @@ const Jobs = () => {
             <div className="flex flex-col md:flex-row gap-3">
               <div className="relative flex-1">
                 <Search className="w-4 h-4 absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" />
-                <input type="text" value={searchTitle} onChange={e => setSearchTitle(e.target.value)} placeholder="Job title, keyword..." className="w-full pl-12 pr-4 py-3 bg-slate-50 dark:bg-white/5 rounded-xl text-sm font-medium focus:ring-2 focus:ring-[#0057b7]/20 outline-none dark:text-white placeholder:text-slate-400" />
+                <input type="text" value={searchTitle} onChange={e => setSearchTitle(e.target.value)} placeholder={t.jobs.searchPlaceholder} className="w-full pl-12 pr-4 py-3 bg-slate-50 dark:bg-white/5 rounded-xl text-sm font-medium focus:ring-2 focus:ring-[#0057b7]/20 outline-none dark:text-white placeholder:text-slate-400" />
               </div>
               <div className="relative md:w-52">
                 <MapPin className="w-4 h-4 absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" />
-                <input type="text" value={searchLocation} onChange={e => setSearchLocation(e.target.value)} placeholder="Location..." className="w-full pl-12 pr-4 py-3 bg-slate-50 dark:bg-white/5 rounded-xl text-sm font-medium focus:ring-2 focus:ring-[#0057b7]/20 outline-none dark:text-white placeholder:text-slate-400" />
+                <input type="text" value={searchLocation} onChange={e => setSearchLocation(e.target.value)} placeholder={t.jobs.locationPlaceholder} className="w-full pl-12 pr-4 py-3 bg-slate-50 dark:bg-white/5 rounded-xl text-sm font-medium focus:ring-2 focus:ring-[#0057b7]/20 outline-none dark:text-white placeholder:text-slate-400" />
               </div>
               <button type="button" onClick={() => setShowFilters(!showFilters)} className="flex items-center gap-2 px-5 py-3 bg-slate-50 dark:bg-white/5 rounded-xl text-sm font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/10 transition-colors whitespace-nowrap">
-                <SlidersHorizontal className="w-4 h-4" /> Filters {(selectedType || selectedExp) && <span className="w-2 h-2 rounded-full bg-[#0057b7]" />}
+                <SlidersHorizontal className="w-4 h-4" /> {t.jobs.filter} {(selectedType || selectedExp) && <span className="w-2 h-2 rounded-full bg-[#0057b7]" />}
               </button>
-              <button type="submit" className="px-8 py-3 bg-[#0057b7] hover:bg-blue-700 text-white font-bold rounded-xl text-sm transition-colors shadow-sm whitespace-nowrap">Search Jobs</button>
+              <button type="submit" className="px-8 py-3 bg-[#0057b7] hover:bg-blue-700 text-white font-bold rounded-xl text-sm transition-colors shadow-sm whitespace-nowrap">{t.dashboard.sidebar.trending.title || 'Search Jobs'}</button>
             </div>
 
             <AnimatePresence>
@@ -241,13 +253,13 @@ const Jobs = () => {
                 <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="overflow-hidden">
                   <div className="pt-4 flex flex-wrap gap-3 border-t border-slate-100 dark:border-white/5 mt-4">
                     <div className="flex flex-wrap gap-2 items-center">
-                      <span className="text-xs font-bold text-slate-500 uppercase tracking-widest">Type:</span>
+                      <span className="text-xs font-bold text-slate-500 uppercase tracking-widest">{t.jobs.type}:</span>
                       {JOB_TYPES.map(t => (
                         <button key={t} type="button" onClick={() => setSelectedType(selectedType === t ? '' : t)} className={`px-3 py-1.5 rounded-full text-xs font-bold transition-colors border ${selectedType === t ? 'bg-[#0057b7] text-white border-[#0057b7]' : 'bg-slate-50 dark:bg-white/5 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-white/10 hover:border-[#0057b7]'}`}>{t}</button>
                       ))}
                     </div>
                     <div className="flex flex-wrap gap-2 items-center">
-                      <span className="text-xs font-bold text-slate-500 uppercase tracking-widest">Level:</span>
+                      <span className="text-xs font-bold text-slate-500 uppercase tracking-widest">{t.jobs.level}:</span>
                       {EXP_LEVELS.map(l => (
                         <button key={l} type="button" onClick={() => setSelectedExp(selectedExp === l ? '' : l)} className={`px-3 py-1.5 rounded-full text-xs font-bold transition-colors border ${selectedExp === l ? 'bg-[#0057b7] text-white border-[#0057b7]' : 'bg-slate-50 dark:bg-white/5 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-white/10 hover:border-[#0057b7]'}`}>{l}</button>
                       ))}
@@ -271,7 +283,8 @@ const Jobs = () => {
                   initial={{ opacity: 0, y: 10 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ delay: idx * 0.05 }}
-                  className="bg-white dark:bg-[#1e293b] rounded-[20px] border border-slate-200 dark:border-white/10 shadow-sm p-6 hover:shadow-md hover:border-[#0057b7]/30 transition-all group cursor-pointer"
+                  onClick={() => handleJobClick(job)}
+                  className={`bg-white dark:bg-[#1e293b] rounded-[20px] border border-slate-200 dark:border-white/10 shadow-sm p-6 hover:shadow-md hover:border-[#0057b7]/30 transition-all group cursor-pointer ${selectedJob?.id === job.id ? 'ring-2 ring-[#0057b7]' : ''}`}
                 >
                   <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
                     <div className="flex items-start gap-5 flex-1">
@@ -310,16 +323,18 @@ const Jobs = () => {
                     {/* Actions */}
                     <div className="flex items-center gap-2 shrink-0 md:flex-col md:items-end">
                       <button
-                        onClick={() => handleApply(job.id)}
-                        disabled={applying === job.id || applySuccess === job.id}
-                        className={`px-6 py-2.5 rounded-xl font-bold text-sm transition-all shadow-sm ${applySuccess === job.id
-                          ? 'bg-emerald-500 text-white'
+                        onClick={(e) => handleApply(e, job.id)}
+                        disabled={applying === job.id || appliedJobIds.has(job.id)}
+                        className={`px-6 py-2.5 rounded-xl font-bold text-sm transition-all shadow-sm ${appliedJobIds.has(job.id)
+                          ? 'bg-emerald-500 text-white cursor-default'
                           : 'bg-[#0057b7] hover:bg-blue-700 text-white'
                         }`}
                       >
                         {applying === job.id ? (
-                          <span className="flex items-center gap-2"><div className="w-3 h-3 border-2 border-white border-t-transparent rounded-full animate-spin" /> Applying...</span>
-                        ) : applySuccess === job.id ? '✓ Applied!' : 'Apply Now'}
+                          <span className="flex items-center gap-2"><div className="w-3 h-3 border-2 border-white border-t-transparent rounded-full animate-spin" /> ...</span>
+                        ) : appliedJobIds.has(job.id) ? (
+                          <span className="flex items-center gap-2">✓ {t.jobs.applied}</span>
+                        ) : t.jobs.apply}
                       </button>
                       <button className="w-10 h-10 flex items-center justify-center rounded-xl bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 hover:border-[#0057b7] text-slate-400 hover:text-[#0057b7] transition-all">
                         <BookmarkPlus className="w-4 h-4" />
@@ -330,6 +345,112 @@ const Jobs = () => {
               ))}
             </div>
           )}
+
+          {/* Job Details / Applicants Modal */}
+          <AnimatePresence>
+            {selectedJob && (
+              <div className="fixed inset-0 z-[60] flex items-center justify-end">
+                <motion.div
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  onClick={() => setSelectedJob(null)}
+                  className="absolute inset-0 bg-slate-900/40 backdrop-blur-sm"
+                />
+                <motion.div
+                  initial={{ x: '100%' }}
+                  animate={{ x: 0 }}
+                  exit={{ x: '100%' }}
+                  transition={{ type: 'spring', damping: 25, stiffness: 200 }}
+                  className="relative w-full max-w-md h-full bg-white dark:bg-[#0f172a] shadow-2xl flex flex-col"
+                >
+                  <div className="p-6 border-b border-slate-100 dark:border-white/5 flex items-center justify-between">
+                    <h2 className="text-xl font-black text-slate-900 dark:text-white">{t.apps.actions || 'Job Insights'}</h2>
+                    <button onClick={() => setSelectedJob(null)} className="p-2 hover:bg-slate-100 dark:hover:bg-white/5 rounded-full text-slate-400">
+                      <X className="w-5 h-5" />
+                    </button>
+                  </div>
+
+                  <div className="flex-1 overflow-y-auto p-6">
+                    <div className="mb-8">
+                      <h3 className="text-lg font-black text-[#0057b7] mb-1">{selectedJob.title}</h3>
+                      <p className="text-sm font-bold text-slate-500 dark:text-slate-400 mb-4">{selectedJob.organizationName || 'Company'}</p>
+                      <div className="flex flex-wrap gap-2">
+                        <span className={`px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider ${getTypeColor(selectedJob.jobType)}`}>{selectedJob.jobType}</span>
+                        <span className="px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-slate-100 dark:bg-white/5 text-slate-500 border border-slate-200 dark:border-white/10">{selectedJob.experienceLevel}</span>
+                      </div>
+                    </div>
+
+                    <div className="mb-6">
+                      <h4 className="text-xs font-black text-slate-400 uppercase tracking-widest mb-4 flex items-center gap-2">
+                        <Users className="w-4 h-4" /> {t.org.followers || 'People Interested'}
+                      </h4>
+                      
+                      {isLoadingApplicants ? (
+                        <div className="flex justify-center py-8">
+                          <div className="animate-spin w-6 h-6 border-2 border-[#0057b7] border-t-transparent rounded-full" />
+                        </div>
+                      ) : applicants.length > 0 ? (
+                        <div className="space-y-4">
+                          {applicants.map((app) => {
+                            const name = app.user?.fullName || app.user?.full_name || app.name || app.fullName || 'Applicant';
+                            const avatar = app.user?.avatarUrl || app.user?.avatar || app.avatar || null;
+                            const role = app.user?.headline || app.role || 'Candidate';
+                            const status = app.status || 'Applied';
+                            return (
+                              <div key={app.id} className="flex items-center gap-4 p-3 rounded-2xl bg-slate-50 dark:bg-white/5 border border-slate-100 dark:border-white/5">
+                                <div className="w-10 h-10 rounded-full overflow-hidden border border-slate-200 dark:border-white/10 shrink-0">
+                                  <img src={avatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(name)}&background=0057b7&color=fff`} alt="" className="w-full h-full object-cover" />
+                                </div>
+                                <div className="flex-1 min-w-0">
+                                  <h5 className="text-sm font-bold text-slate-900 dark:text-white truncate">{name}</h5>
+                                  <p className="text-xs font-medium text-slate-500 truncate">{role}</p>
+                                </div>
+                                <span className={`text-[10px] font-black px-2 py-1 rounded-full shrink-0 ${
+                                  status === 'Offered' ? 'bg-emerald-50 text-emerald-600' :
+                                  status === 'Interviewing' ? 'bg-blue-50 text-blue-600' :
+                                  status === 'Rejected' ? 'bg-red-50 text-red-500' :
+                                  'bg-slate-100 dark:bg-white/10 text-slate-500 dark:text-slate-400'
+                                }`}>{status}</span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        <div className="text-center py-8">
+                          <p className="text-sm font-medium text-slate-400 text-center">{t.apps.noApps || 'No applicants yet. Be the first!'}</p>
+                        </div>
+                      )}
+                    </div>
+
+                    <button
+                      onClick={(e) => handleApply(e, selectedJob.id)}
+                      disabled={applying === selectedJob.id || appliedJobIds.has(selectedJob.id)}
+                      className={`w-full py-4 rounded-2xl font-black shadow-md transition-all mt-4 flex items-center justify-center gap-2 ${
+                        appliedJobIds.has(selectedJob.id)
+                          ? 'bg-emerald-500 text-white cursor-default'
+                          : 'bg-[#0057b7] hover:bg-blue-700 text-white shadow-lg shadow-blue-500/20'
+                      }`}
+                    >
+                      {applying === selectedJob.id ? (
+                        <>
+                          <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                          {t.jobs.applying}
+                        </>
+                      ) : appliedJobIds.has(selectedJob.id) ? (
+                        <>
+                          <Zap className="w-4 h-4" />
+                          {t.jobs.applied}
+                        </>
+                      ) : (
+                        `${t.jobs.apply} Position`
+                      )}
+                    </button>
+                  </div>
+                </motion.div>
+              </div>
+            )}
+          </AnimatePresence>
 
           {/* Pagination */}
           {totalPages > 1 && (
@@ -347,7 +468,7 @@ const Jobs = () => {
           )}
         </main>
       </div>
-    </div>
+    </>
   );
 };
 

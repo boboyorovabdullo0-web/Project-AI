@@ -11,7 +11,7 @@ import ThemeLangToggle from './ThemeLangToggle';
 const Organization = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const { user, token, logout } = useApp();
+  const { t, user, logout, fetchOrganizationById } = useApp();
   const [isProfileMenuOpen, setIsProfileMenuOpen] = useState(false);
   
   const [organization, setOrganization] = useState<any>(null);
@@ -20,34 +20,20 @@ const Organization = () => {
   const API_URL = import.meta.env.VITE_API_URL;
 
   useEffect(() => {
-    const fetchOrganization = async () => {
+    const fetchOrg = async () => {
       try {
-        // We fetch the organization by id, or if no id, we fetch the first one or a default
-        const targetId = id || '1'; 
-        const response = await fetch(`${API_URL}/api/Organization/${targetId}`, {
-          headers: {
-            'Authorization': `Bearer ${token}`,
-            'accept': 'text/plain'
-          }
-        });
+        const targetId = parseInt(id || '1'); 
+        const data = await fetchOrganizationById(targetId);
         
-        if (response.ok) {
-          const result = await response.json();
-          setOrganization(result.data);
+        if (data) {
+          setOrganization(data);
         } else {
-          // Fallback to mock data if API fails so UI is still visible
-          setOrganization({
-            id: targetId,
-            name: "Structure & Light Collective",
-            description: "Structure & Light Collective is a multi-award-winning architectural practice specializing in sustainable urban environments. Founded in 2008, we have pioneered integrated design solutions that harmonize natural light with industrial strength.\n\nOur philosophy is rooted in \"Atmospheric Engineering\"—creating spaces that do more than just house activities; they curate human experiences. With studios in London, Berlin, and Singapore, we work at the intersection of cultural heritage and future-ready technology.",
-            type: "Architecture & Urban Planning",
-            location: "London, UK",
-            logoUrl: null
-          });
+          throw new Error('No data');
         }
       } catch (error) {
         console.error('Error fetching organization:', error);
         setOrganization({
+            id: id || '1',
             name: "Structure & Light Collective",
             description: "Structure & Light Collective is a multi-award-winning architectural practice specializing in sustainable urban environments. Founded in 2008, we have pioneered integrated design solutions that harmonize natural light with industrial strength.\n\nOur philosophy is rooted in \"Atmospheric Engineering\"—creating spaces that do more than just house activities; they curate human experiences. With studios in London, Berlin, and Singapore, we work at the intersection of cultural heritage and future-ready technology.",
             type: "Architecture & Urban Planning",
@@ -59,71 +45,15 @@ const Organization = () => {
       }
     };
 
-    fetchOrganization();
-  }, [id, token]);
+    fetchOrg();
+  }, [id, fetchOrganizationById]);
 
   if (isLoading) {
     return <div className="min-h-screen bg-[#f8fafc] dark:bg-[#0f172a] flex items-center justify-center"><div className="animate-spin w-8 h-8 border-4 border-[#0057b7] border-t-transparent rounded-full" /></div>;
   }
 
   return (
-    <div className="min-h-screen bg-[#f8fafc] dark:bg-[#0f172a] font-sans text-slate-900 dark:text-slate-100 transition-colors duration-300">
-      {/* Top Navbar */}
-      <header className="h-20 bg-white dark:bg-[#1e293b] border-b border-slate-200 dark:border-white/10 flex items-center justify-between px-6 lg:px-10 sticky top-0 z-50 shadow-sm">
-        <div className="flex items-center gap-10">
-          <h1 
-            onClick={() => navigate('/')} 
-            className="text-xl font-black text-[#0057b7] dark:text-blue-400 tracking-tight cursor-pointer uppercase"
-          >
-            AII JOB
-          </h1>
-          
-          <nav className="hidden lg:flex items-center gap-8">
-            <button onClick={() => navigate('/jobs')} className="text-sm font-bold text-slate-600 dark:text-slate-300 hover:text-[#0057b7] dark:hover:text-blue-400 transition-colors">Jobs</button>
-            <button onClick={() => navigate('/messages')} className="text-sm font-bold text-slate-600 dark:text-slate-300 hover:text-[#0057b7] dark:hover:text-blue-400 transition-colors">Messaging</button>
-            <button onClick={() => navigate('/connections')} className="text-sm font-bold text-slate-600 dark:text-slate-300 hover:text-[#0057b7] dark:hover:text-blue-400 transition-colors">Connections</button>
-            <button onClick={() => navigate('/notifications')} className="text-sm font-bold text-slate-600 dark:text-slate-300 hover:text-[#0057b7] dark:hover:text-blue-400 transition-colors">Notifications</button>
-          </nav>
-        </div>
-
-        <div className="flex items-center gap-6">
-          <div className="relative hidden md:block">
-            <Search className="w-4 h-4 absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" />
-            <input 
-              type="text" 
-              placeholder="Search professional network..." 
-              className="pl-12 pr-4 py-2.5 bg-slate-100 dark:bg-white/5 border-none rounded-full text-sm w-[300px] focus:ring-2 focus:ring-[#0057b7]/20 dark:text-white outline-none transition-all placeholder:text-slate-400"
-            />
-          </div>
-          <ThemeLangToggle />
-          <div className="relative">
-            <button 
-              onClick={() => setIsProfileMenuOpen(!isProfileMenuOpen)}
-              className="w-10 h-10 rounded-full border-2 border-slate-200 dark:border-white/10 flex items-center justify-center text-[#0057b7] dark:text-blue-400 bg-blue-50 dark:bg-blue-900/20 hover:border-[#0057b7] transition-all overflow-hidden"
-            >
-              {user?.avatar ? (
-                 <img src={user.avatar} alt="Profile" className="w-full h-full object-cover" />
-              ) : (
-                 <img src={`https://ui-avatars.com/api/?name=${encodeURIComponent(user?.fullName || 'User')}&background=random`} alt="Profile" className="w-full h-full object-cover" />
-              )}
-            </button>
-            <AnimatePresence>
-              {isProfileMenuOpen && (
-                <motion.div 
-                  initial={{ opacity: 0, y: 10 }} 
-                  animate={{ opacity: 1, y: 0 }} 
-                  exit={{ opacity: 0, y: 10 }} 
-                  className="absolute top-full right-0 mt-2 w-48 bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-white/10 rounded-2xl shadow-xl overflow-hidden z-50"
-                >
-                   <button onClick={() => { setIsProfileMenuOpen(false); navigate('/profile'); }} className="w-full px-5 py-3 text-sm font-bold text-left hover:bg-slate-50 dark:hover:bg-white/5 text-slate-700 dark:text-slate-300 transition-colors flex items-center gap-3"><User className="w-4 h-4" /> Profile</button>
-                   <button onClick={() => { setIsProfileMenuOpen(false); logout(); navigate('/login'); }} className="w-full px-5 py-3 text-sm font-bold text-left hover:bg-red-50 dark:hover:bg-red-900/10 text-red-600 dark:text-red-400 transition-colors flex items-center gap-3"><LogOut className="w-4 h-4" /> Logout</button>
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </div>
-        </div>
-      </header>
-
+    <>
       {/* Main Layout */}
       <div className="mx-auto flex flex-col lg:flex-row min-h-[calc(100vh-80px)] max-w-[1500px]">
         
@@ -141,24 +71,24 @@ const Organization = () => {
 
           <nav className="flex-1 space-y-1">
             <button onClick={() => navigate('/dashboard')} className="w-full flex items-center gap-4 px-4 py-3.5 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-white/5 rounded-xl font-bold text-sm transition-all">
-              <LayoutDashboard className="w-5 h-5" /> Dashboard
+              <LayoutDashboard className="w-5 h-5" /> {t.dashboard.nav.dashboard}
             </button>
             <button onClick={() => navigate('/home')} className="w-full flex items-center gap-4 px-4 py-3.5 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-white/5 rounded-xl font-bold text-sm transition-all">
-              <HomeIcon className="w-5 h-5" /> Home
+              <HomeIcon className="w-5 h-5" /> {t.dashboard.nav.home}
             </button>
             <button onClick={() => navigate('/applications')} className="w-full flex items-center gap-4 px-4 py-3.5 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-white/5 rounded-xl font-bold text-sm transition-all">
-              <FileText className="w-5 h-5" /> Applications
+              <FileText className="w-5 h-5" /> {t.dashboard.nav.apps}
             </button>
             <button onClick={() => navigate('/messages')} className="w-full flex items-center gap-4 px-4 py-3.5 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-white/5 rounded-xl font-bold text-sm transition-all">
-              <MessageSquare className="w-5 h-5" /> Messages
+              <MessageSquare className="w-5 h-5" /> {t.dashboard.nav.messages}
             </button>
             <button onClick={() => navigate('/jobs')} className="w-full flex items-center gap-4 px-4 py-3.5 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-white/5 rounded-xl font-bold text-sm transition-all">
-              <Brain className="w-5 h-5" /> Jobs
+              <Briefcase className="w-5 h-5" /> {t.dashboard.nav.jobs}
             </button>
           </nav>
 
           <button onClick={() => navigate('/organization')} className="w-full bg-[#0057b7] hover:bg-blue-700 text-white font-bold text-sm rounded-xl py-4 mt-10 transition-colors shadow-sm">
-            Post a Job
+            {t.jobs.postJob}
           </button>
         </aside>
 
@@ -190,25 +120,25 @@ const Organization = () => {
                 <div className="flex gap-6">
                   <div>
                     <p className="text-base font-black text-slate-900 dark:text-white">12.4k</p>
-                    <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Followers</p>
+                   <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">{t.org.followers}</p>
                   </div>
                   <div>
                     <p className="text-base font-black text-slate-900 dark:text-white">450+</p>
-                    <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Employees</p>
+                    <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">{t.org.employees}</p>
                   </div>
                   <div>
                     <p className="text-base font-black text-[#0057b7] dark:text-blue-400">18</p>
-                    <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Open Roles</p>
+                    <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">{t.org.openRoles}</p>
                   </div>
                 </div>
               </div>
 
               <div className="flex gap-3 w-full md:w-auto mt-4 md:mt-0">
                 <button className="flex-1 md:flex-none bg-[#0057b7] hover:bg-blue-700 text-white px-8 py-3 rounded-xl font-bold text-sm shadow-sm transition-colors">
-                  Follow
+                  {t.org.follow}
                 </button>
                 <button className="flex-1 md:flex-none bg-slate-100 dark:bg-white/5 hover:bg-slate-200 dark:hover:bg-white/10 text-slate-700 dark:text-slate-300 px-6 py-3 rounded-xl font-bold text-sm transition-colors">
-                  Website
+                  {t.org.website}
                 </button>
               </div>
             </div>
@@ -222,7 +152,7 @@ const Organization = () => {
                 <section>
                   <div className="flex items-center gap-3 mb-4">
                     <div className="w-6 h-1.5 bg-[#0057b7] rounded-full" />
-                    <h2 className="text-lg font-black text-slate-900 dark:text-white">About Company</h2>
+                    <h2 className="text-lg font-black text-slate-900 dark:text-white">{t.org.about}</h2>
                   </div>
                   <div className="bg-white dark:bg-[#1e293b] rounded-[24px] p-8 border border-slate-200 dark:border-white/10 shadow-sm">
                     <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed whitespace-pre-wrap font-medium">
@@ -236,9 +166,9 @@ const Organization = () => {
                   <div className="flex items-center justify-between mb-4">
                     <div className="flex items-center gap-3">
                       <div className="w-6 h-1.5 bg-[#0057b7] rounded-full" />
-                      <h2 className="text-lg font-black text-slate-900 dark:text-white">Active Jobs</h2>
+                      <h2 className="text-lg font-black text-slate-900 dark:text-white">{t.org.activeJobs}</h2>
                     </div>
-                    <button onClick={() => navigate('/jobs')} className="text-sm font-bold text-[#0057b7] hover:underline">View all roles</button>
+                    <button onClick={() => navigate('/jobs')} className="text-sm font-bold text-[#0057b7] hover:underline">{t.org.viewAllRoles}</button>
                   </div>
                   
                   <div className="space-y-3">
@@ -253,7 +183,7 @@ const Organization = () => {
                         </div>
                       </div>
                       <button onClick={() => navigate('/jobs')} className="bg-slate-100 dark:bg-white/5 hover:bg-[#0057b7] hover:text-white text-slate-700 dark:text-slate-300 px-5 py-2 rounded-xl font-bold text-sm transition-colors">
-                        Apply
+                        {t.org.apply}
                       </button>
                     </div>
 
@@ -268,7 +198,7 @@ const Organization = () => {
                         </div>
                       </div>
                       <button onClick={() => navigate('/jobs')} className="bg-slate-100 dark:bg-white/5 hover:bg-[#0057b7] hover:text-white text-slate-700 dark:text-slate-300 px-5 py-2 rounded-xl font-bold text-sm transition-colors">
-                        Apply
+                        {t.org.apply}
                       </button>
                     </div>
 
@@ -283,7 +213,7 @@ const Organization = () => {
                         </div>
                       </div>
                       <button onClick={() => navigate('/jobs')} className="bg-slate-100 dark:bg-white/5 hover:bg-[#0057b7] hover:text-white text-slate-700 dark:text-slate-300 px-5 py-2 rounded-xl font-bold text-sm transition-colors">
-                        Apply
+                        {t.org.apply}
                       </button>
                     </div>
                   </div>
@@ -296,7 +226,7 @@ const Organization = () => {
                 <section>
                   <div className="flex items-center gap-3 mb-4">
                     <div className="w-6 h-1.5 bg-[#0057b7] rounded-full" />
-                    <h2 className="text-lg font-black text-slate-900 dark:text-white">Key Team</h2>
+                    <h2 className="text-lg font-black text-slate-900 dark:text-white">{t.org.keyTeam}</h2>
                   </div>
                   <div className="bg-white dark:bg-[#1e293b] rounded-[24px] p-6 border border-slate-200 dark:border-white/10 shadow-sm">
                     <div className="space-y-4 mb-6">
@@ -323,7 +253,7 @@ const Organization = () => {
                       </div>
                     </div>
                     <button onClick={() => navigate('/connections')} className="w-full py-3 border-2 border-slate-100 dark:border-white/10 hover:border-[#0057b7] dark:hover:border-blue-500 rounded-xl font-bold text-sm text-slate-700 dark:text-slate-300 transition-colors">
-                      See All Employees
+                      {t.org.seeAllEmployees}
                     </button>
                   </div>
                 </section>
@@ -332,7 +262,7 @@ const Organization = () => {
                 <section>
                   <div className="flex items-center gap-3 mb-4">
                     <div className="w-6 h-1.5 bg-[#0057b7] rounded-full" />
-                    <h2 className="text-lg font-black text-slate-900 dark:text-white">Location</h2>
+                    <h2 className="text-lg font-black text-slate-900 dark:text-white">{t.org.location}</h2>
                   </div>
                   <div className="bg-white dark:bg-[#1e293b] rounded-[24px] overflow-hidden border border-slate-200 dark:border-white/10 shadow-sm">
                     <div className="h-40 w-full bg-slate-200 relative">
@@ -353,7 +283,7 @@ const Organization = () => {
           </div>
         </main>
       </div>
-    </div>
+    </>
   );
 };
 
